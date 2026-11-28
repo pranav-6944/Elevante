@@ -3,9 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock } from "lucide-react";
-import { getPublicEnv, isSupabaseConfigured } from "@/config/env";
+import { getPublicEnv } from "@/config/env";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
-import { formatMoneyMinor, getPublishedServiceBySlug } from "@/lib/services/catalog.service";
+import {
+  formatMoneyMinor,
+  getPublishedServiceBySlug,
+  isCatalogBackendReady,
+} from "@/lib/services/catalog.service";
 import { EmptyState } from "@/components/common/EmptyState";
 import { FaqAccordion } from "@/components/marketing/FaqAccordion";
 import { DynamicServiceForm } from "@/components/services/DynamicServiceForm";
@@ -13,6 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -27,7 +33,7 @@ export async function generateMetadata({
       title: "Service Details",
       description: "Explore ELEVANTE service deliverables, timelines, and project brief intake.",
       path: `/services/${slug}`,
-      noIndex: !isSupabaseConfigured(),
+      noIndex: !(await isCatalogBackendReady()),
     });
   }
 
@@ -40,7 +46,7 @@ export async function generateMetadata({
 
 async function ServiceDetailBody({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const configured = isSupabaseConfigured();
+  const configured = await isCatalogBackendReady();
   const detail = await getPublishedServiceBySlug(slug);
 
   if (!configured) {
@@ -50,8 +56,8 @@ async function ServiceDetailBody({ params }: { params: Promise<{ slug: string }>
           Service Slug: {slug}
         </p>
         <EmptyState
-          title="Connect Supabase (.env.local) to Load Dynamic Service Details"
-          description="Individual service specifications, deliverables, timelines, and custom project brief forms load directly from Supabase PostgreSQL."
+          title="Connect Cloudflare D1 to Load Dynamic Service Details"
+          description="Individual service specifications, deliverables, timelines, and custom project brief forms load directly from Cloudflare D1."
           action={
             <div className="flex flex-wrap justify-center gap-3">
               <Button asChild className="bg-brand-gradient text-white">

@@ -1,15 +1,20 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight, ExternalLink } from "lucide-react";
-import { getPublicEnv, isSupabaseConfigured } from "@/config/env";
+import { getPublicEnv } from "@/config/env";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
-import { getPublishedPortfolioProjects } from "@/lib/services/catalog.service";
+import {
+  getPublishedPortfolioProjects,
+  isCatalogBackendReady,
+} from "@/lib/services/catalog.service";
 import { EmptyState } from "@/components/common/EmptyState";
 import { SectionHeader } from "@/components/marketing/SectionHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = buildMetadata({
   title: "Portfolio",
@@ -19,7 +24,7 @@ export const metadata = buildMetadata({
 });
 
 async function PortfolioCatalogBody() {
-  const configured = isSupabaseConfigured();
+  const configured = await isCatalogBackendReady();
   const projects = await getPublishedPortfolioProjects();
 
   if (!configured || projects.length === 0) {
@@ -28,7 +33,7 @@ async function PortfolioCatalogBody() {
         title={
           configured
             ? "Verified Case Studies Coming Soon"
-            : "Connect Supabase (.env.local) to Load CMS Portfolio"
+            : "Connect Cloudflare D1 to Load CMS Portfolio"
         }
         description="ELEVANTE only publishes authentic client work managed through the Admin Portfolio CMS—never fabricated demos. Contact us to request capability walkthroughs tailored to your industry."
         action={

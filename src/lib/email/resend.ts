@@ -1,27 +1,38 @@
 import "server-only";
 import { Resend } from "resend";
 import { getServerEnv } from "@/config/env";
+import { getOptionalCloudflareEnv } from "@/lib/db/d1";
 import {
   buildDeliverableReleasedEmail,
   buildEnquiryNotificationEmail,
+  buildPasswordResetEmail,
   buildProjectMessageEmail,
   buildProjectSubmittedEmail,
   buildQuotationResponseEmail,
+  buildVerificationEmail,
   type EnquiryEmailPayload,
   type ProjectSubmittedEmailPayload,
 } from "./templates";
 
-let cachedResend: Resend | null = null;
+async function resolveMailConfig() {
+  const processEnv = getServerEnv();
+  const cfEnv = await getOptionalCloudflareEnv();
 
-function getResendClient(): Resend | null {
-  const { RESEND_API_KEY } = getServerEnv();
-  if (!RESEND_API_KEY) {
-    return null;
-  }
-  if (!cachedResend) {
-    cachedResend = new Resend(RESEND_API_KEY);
-  }
-  return cachedResend;
+  const apiKey = cfEnv?.RESEND_API_KEY?.trim() || processEnv.RESEND_API_KEY;
+  const fromEmail = cfEnv?.RESEND_FROM_EMAIL?.trim() || processEnv.RESEND_FROM_EMAIL;
+  const contactNotificationEmail =
+    cfEnv?.CONTACT_NOTIFICATION_EMAIL?.trim() || processEnv.CONTACT_NOTIFICATION_EMAIL;
+
+  return {
+    apiKey,
+    fromEmail,
+    contactNotificationEmail,
+  };
+}
+
+export async function isResendConfigured(): Promise<boolean> {
+  const { apiKey, fromEmail } = await resolveMailConfig();
+  return Boolean(apiKey && fromEmail);
 }
 
 export interface EmailSendOutcome {
@@ -44,16 +55,15 @@ export async function sendEmail({
   text?: string;
   replyTo?: string;
 }): Promise<EmailSendOutcome> {
-  const client = getResendClient();
-  const { RESEND_FROM_EMAIL } = getServerEnv();
-
-  if (!client || !RESEND_FROM_EMAIL) {
+  const { apiKey, fromEmail } = await resolveMailConfig();
+  if (!apiKey || !fromEmail) {
     return { sent: false, skipped: true };
   }
 
   try {
+    const client = new Resend(apiKey);
     const { data, error } = await client.emails.send({
-      from: RESEND_FROM_EMAIL,
+      from: fromEmail,
       to,
       subject,
       html,
@@ -79,14 +89,14 @@ export async function sendEmail({
 export async function sendEnquiryNotificationEmail(
   payload: EnquiryEmailPayload
 ): Promise<EmailSendOutcome> {
-  const { CONTACT_NOTIFICATION_EMAIL } = getServerEnv();
-  if (!CONTACT_NOTIFICATION_EMAIL) {
+  const { contactNotificationEmail } = await resolveMailConfig();
+  if (!contactNotificationEmail) {
     return { sent: false, skipped: true };
   }
 
   const content = buildEnquiryNotificationEmail(payload);
   return sendEmail({
-    to: CONTACT_NOTIFICATION_EMAIL,
+    to: contactNotificationEmail,
     subject: content.subject,
     html: content.html,
     text: content.text,
@@ -98,7 +108,7 @@ export async function sendProjectSubmittedEmails(
   payload: ProjectSubmittedEmailPayload
 ): Promise<void> {
   const content = buildProjectSubmittedEmail(payload);
-  const { CONTACT_NOTIFICATION_EMAIL } = getServerEnv();
+  const { contactNotificationEmail } = await resolveMailConfig();
 
   await sendEmail({
     to: payload.customerEmail,
@@ -107,9 +117,9 @@ export async function sendProjectSubmittedEmails(
     text: content.text,
   });
 
-  if (CONTACT_NOTIFICATION_EMAIL) {
+  if (contactNotificationEmail) {
     await sendEmail({
-      to: CONTACT_NOTIFICATION_EMAIL,
+      to: contactNotificationEmail,
       subject: `[ELEVANTE Portal] New Project ${payload.projectCode} — ${payload.projectTitle}`,
       html: content.html,
       text: content.text,
@@ -134,10 +144,10 @@ export async function sendQuotationResponseEmail(params: {
     text: content.text,
   });
 
-  const { CONTACT_NOTIFICATION_EMAIL } = getServerEnv();
-  if (CONTACT_NOTIFICATION_EMAIL && CONTACT_NOTIFICATION_EMAIL !== params.recipientEmail) {
+  const { contactNotificationEmail } = await resolveMailConfig();
+  if (contactNotificationEmail && contactNotificationEmail !== params.recipientEmail) {
     await sendEmail({
-      to: CONTACT_NOTIFICATION_EMAIL,
+      to: contactNotificationEmail,
       subject: content.subject,
       html: content.html,
       text: content.text,
@@ -172,6 +182,34 @@ export async function sendDeliverableReleasedEmail(params: {
 }) {
   const content = buildDeliverableReleasedEmail(params);
   await sendEmail({
+    to: params.recipientEmail,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
+  });
+}
+
+export async function sendVerificationEmail(params: {
+  recipientEmail: string;
+  recipientName: string;
+  verifyUrl: string;
+}) {
+  const content = buildVerificationEmail(params);
+  return sendEmail({
+    to: params.recipientEmail,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
+  });
+}
+
+export async function sendPasswordResetEmail(params: {
+  recipientEmail: string;
+  recipientName: string;
+  resetUrl: string;
+}) {
+  const content = buildPasswordResetEmail(params);
+  return sendEmail({
     to: params.recipientEmail,
     subject: content.subject,
     html: content.html,

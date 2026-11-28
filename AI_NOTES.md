@@ -13,10 +13,17 @@
   - `react` / `react-dom`: `19.3.0`
   - `tailwindcss`: `4.3.3` + `@tailwindcss/turbopack` `4.3.3`
   - `shadcn`: `4.23.0` (`radix-nova` preset, `radix-ui` `1.8.1`, `lucide-react` `1.79.0`)
-  - `@supabase/ssr`: `0.12.7`, `@supabase/supabase-js`: `2.119.2`
+  - `@opennextjs/cloudflare`: `1.20.19`, `wrangler`: `4.168.0` (Cloudflare Workers + D1 SQLite + optional R2; `@supabase/*` removed)
   - `zod`: `4.6.7`, `server-only`: `0.0.1`
   - Phase 2 Packages: `motion` `14.14.0`, `react-hook-form` `7.92.0`, `@hookform/resolvers` `7.0.9`, `three` `0.187.0`, `@react-three/fiber` `9.8.2`
-  - Phase 3 Packages: `resend` (latest installed)
+  - Phase 3 Packages: `resend` `^6.39.0`
+- **Cloudflare Runtime Notes (Verified):**
+  - Target account: `Pranavlamkhade21@gmail.com's Account` (`abc7901cf62015dbe5cff1e28e2fccb2`), remote D1 database **`elevante-db`** (`uuid`: `30175cf9-14a8-4621-8d05-3b211b58a78f`, region `APAC`).
+  - **Live Custom Domain (2026-11-29):** Worker `elevante` connected to `elevantes.com` and `www.elevantes.com` (`routes` with `custom_domain: true`, `NEXT_PUBLIC_SITE_URL: "https://elevantes.com"`), Cloudflare SSL hardened (`always_use_https: "on"`, `min_tls_version: "1.2"`), plus edge `301` Redirect Rule (`www.elevantes.com` → `https://elevantes.com`). Note: `.prettierrc.json` overrides `*.jsonc` (`trailingComma: "none"`) and `.vscode/settings.json` maps `wrangler.jsonc` schema locally to prevent `jsonc(519)` and `jetski-diff://` schema errors.
+  - Keep `cacheComponents` disabled in `next.config.ts` on Cloudflare Workers (`workerd` hangs on Next 16 `setTimeout` PPR scheduling; DB-backed pages use `export const dynamic = "force-dynamic"`).
+  - Auth uses Web Crypto PBKDF2-SHA256 (`100_000` iterations max for Workers!) + HMAC-SHA256 signed `elevante_session` cookie + D1 `auth_sessions`/`auth_credentials`/`auth_tokens`.
+  - Storage uses `env.STORAGE` R2 when bound, cleanly falling back to chunked D1 `blob_objects`/`blob_chunks` (`<= 10 MB`) when R2 is not yet enabled on Free tier.
+  - Local dev/preview seeded accounts in `.wrangler/state/v3/d1`: `admin@elevante.local` (`super_admin`) & `client@elevante.local` (`customer`) via `scripts/seed-local-d1.mjs`.
 - **Preserved Brand Assets & Runtime Paths:**
   - `Logo.png` (`818×613`) -> `/logos/Logo.png`
   - `Horizontal-E-Logo.png` (`2110×527`) -> `/logos/Horizontal-E-Logo.png`
@@ -55,9 +62,8 @@
 
 ## 4. Key Code Locations (Phases 1–4)
 - **Important User Reminder (Phase 10 Go-Live):** Before moving from dev to live production, remind Pranav of all external details & credentials needed (Supabase URL/keys, Resend API key + verified domain DNS/SMTP, production domain URL, initial `super_admin` promotion email, official agency support email/phone/address, Omkar Sable bio/photo, final legal review, Vercel env vars, error monitoring DSN).
-- Env & Brand Config: `src/config/env.ts`, `src/config/site.ts`, `.env.example`
-- Supabase Clients & Types: `src/lib/supabase/{client.ts,server.ts,admin.ts}`, `src/types/database.ts`
-- Migrations & Seed: `supabase/migrations/{202611250001_init_schema.sql,202611250002_rls_and_functions.sql,202611250003_storage_buckets.sql}`, `supabase/seed.sql`, `supabase/config.toml`
+- Env & Cloudflare Config: `wrangler.jsonc`, `open-next.config.ts`, `cloudflare-env.d.ts`, `src/config/env.ts`, `src/config/site.ts`, `.env.example`, `.dev.vars.example`
+- D1 Schema, Auth Crypto, Storage & Seed: `migrations/{0001_init.sql,0002_seed.sql}`, `scripts/seed-local-d1.mjs`, `src/lib/db/{d1.ts,crypto-auth.ts}`, `src/lib/storage/blobs.ts`, `src/app/api/media/[...key]/route.ts`, `src/types/database.ts`
 - Security, Rate Limit & Email: `src/lib/security/{ip.ts,rate-limit.ts}`, `src/lib/email/{templates.ts,resend.ts}`, `src/lib/services/enquiry.service.ts`
 - Auth & RBAC: `src/proxy.ts`, `src/app/api/auth/callback/route.ts`, `src/actions/auth.actions.ts`, `src/lib/auth/{session.ts,guards.ts,rbac.ts,redirects.ts}`, `src/lib/validations/auth.ts`, `src/app/(auth)/`, `src/components/auth/`, `src/app/dashboard/`, `src/app/admin/`
 - Error & Action Envelope: `src/types/action.ts`, `src/lib/utils/errors.ts`

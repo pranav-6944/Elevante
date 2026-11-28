@@ -10,6 +10,8 @@ import { SectionHeader } from "@/components/marketing/SectionHeader";
 import { ServiceCatalogExplorer } from "@/components/services/ServiceCatalogExplorer";
 import { Button } from "@/components/ui/button";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = buildMetadata({
   title: "Services",
   description:
@@ -65,7 +67,7 @@ export default async function ServicesPage() {
         <>
           <EmptyState
             title="No Published Catalog Services Yet"
-            description="Once Supabase keys are configured and services are published in the Admin Dashboard, customers can search, filter, and submit custom briefs directly from this catalog."
+            description="Once Cloudflare D1 migrations are applied and services are published in the Admin Dashboard, customers can search, filter, and submit custom briefs directly from this catalog."
             action={
               <Button asChild variant="outline">
                 <Link href="/contact">Submit a Project Enquiry Now</Link>

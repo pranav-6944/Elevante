@@ -1,0 +1,52 @@
+{
+  "name": "elevante",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "elevante"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "elevante-db",
+      "database_id": "30175cf9-14a8-4621-8d05-3b211b58a78f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "elevantes.com",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.elevantes.com",
+      "custom_domain": true
+    }
+  ],
+  // Optional Cloudflare R2 object storage (enable R2 in Cloudflare Dashboard, create bucket, then uncomment):
+  // "r2_buckets": [
+  //   {
+  //     "binding": "STORAGE",
+  //     "bucket_name": "elevante-storage"
+  //   }
+  // ],
+  "vars": {
+    "NEXT_PUBLIC_SITE_URL": "https://elevantes.com",
+    "RESEND_FROM_EMAIL": "ELEVANTE <onboarding@resend.dev>",
+    "CONTACT_NOTIFICATION_EMAIL": "pranavlamkhade21@gmail.com"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

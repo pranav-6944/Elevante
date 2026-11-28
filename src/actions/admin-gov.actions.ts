@@ -1,10 +1,11 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { requirePermission, requireRole } from "@/lib/auth/guards";
+import { revokeUserSessions } from "@/lib/auth/session";
+import { execRun, fromBool, normalizeD1Error, queryOne, toBool } from "@/lib/db/d1";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createClient } from "@/lib/supabase/server";
-import { fail, normalizeActionError, normalizeDatabaseError, ok } from "@/lib/utils/errors";
+import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   canActorManageRoleChange,
   platformSettingUpsertSchema,
@@ -32,29 +33,33 @@ export async function upsertTeamMemberAction(
       ...(parsed.data.githubUrl ? { github: parsed.data.githubUrl } : {}),
       ...(parsed.data.websiteUrl ? { website: parsed.data.websiteUrl } : {}),
     };
-
-    const supabase = await createClient();
-    const payload = {
-      profile_id: parsed.data.profileId || null,
-      full_name: parsed.data.fullName,
-      role_title: parsed.data.roleTitle,
-      is_founder: parsed.data.isFounder,
-      bio: parsed.data.bio || null,
-      avatar_media_id: parsed.data.avatarMediaId || null,
-      social_links: socialLinks as unknown as Json,
-      display_order: parsed.data.displayOrder,
-      is_public: parsed.data.isPublic,
-      is_active: parsed.data.isActive,
-    };
+    const nowIso = new Date().toISOString();
 
     if (parsed.data.id) {
-      const { error } = await supabase
-        .from("team_members")
-        .update(payload)
-        .eq("id", parsed.data.id);
-
-      if (error) {
-        return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE team_members
+           SET profile_id = ?1, full_name = ?2, role_title = ?3, is_founder = ?4, bio = ?5,
+               avatar_media_id = ?6, social_links = ?7, display_order = ?8, is_public = ?9,
+               is_active = ?10, updated_at = ?11
+           WHERE id = ?12`,
+          [
+            parsed.data.profileId || null,
+            parsed.data.fullName,
+            parsed.data.roleTitle,
+            fromBool(parsed.data.isFounder),
+            parsed.data.bio || null,
+            parsed.data.avatarMediaId || null,
+            JSON.stringify(socialLinks),
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isPublic),
+            fromBool(parsed.data.isActive),
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
       }
 
       await recordAuditLog({
@@ -71,14 +76,30 @@ export async function upsertTeamMemberAction(
       return ok({ id: parsed.data.id });
     }
 
-    const { data, error } = await supabase
-      .from("team_members")
-      .insert(payload)
-      .select("id")
-      .single();
-
-    if (error || !data) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO team_members (
+           id, profile_id, full_name, role_title, is_founder, bio, avatar_media_id,
+           social_links, display_order, is_public, is_active, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)`,
+        [
+          id,
+          parsed.data.profileId || null,
+          parsed.data.fullName,
+          parsed.data.roleTitle,
+          fromBool(parsed.data.isFounder),
+          parsed.data.bio || null,
+          parsed.data.avatarMediaId || null,
+          JSON.stringify(socialLinks),
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isPublic),
+          fromBool(parsed.data.isActive),
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -86,13 +107,13 @@ export async function upsertTeamMemberAction(
       actorEmail: actor.email,
       action: "team_member.created",
       entityType: "team_member",
-      entityId: data.id,
+      entityId: id,
     });
 
     revalidatePath("/admin/team");
     revalidatePath("/about");
     revalidatePath("/");
-    return ok({ id: data.id });
+    return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -101,11 +122,10 @@ export async function upsertTeamMemberAction(
 export async function deleteTeamMemberAction(id: string): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("team.manage");
-    const supabase = await createClient();
-    const { error } = await supabase.from("team_members").delete().eq("id", id);
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(`DELETE FROM team_members WHERE id = ?1`, [id]);
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -145,30 +165,31 @@ export async function updateUserRoleAction(
       return fail("FORBIDDEN", guard.message);
     }
 
-    const supabase = await createClient();
-    const [{ data: target }, { data: nextRole }] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, role_id, is_active")
-        .eq("id", parsed.data.targetUserId)
-        .maybeSingle(),
-      supabase.from("roles").select("id, slug").eq("slug", parsed.data.roleSlug).maybeSingle(),
+    const [target, nextRole] = await Promise.all([
+      queryOne<{ id: string; role_id: string; is_active: number | boolean }>(
+        `SELECT id, role_id, is_active FROM profiles WHERE id = ?1`,
+        [parsed.data.targetUserId]
+      ),
+      queryOne<{ id: string; slug: string }>(`SELECT id, slug FROM roles WHERE slug = ?1`, [
+        parsed.data.roleSlug,
+      ]),
     ]);
 
     if (!target || !nextRole) {
       return fail("NOT_FOUND", "Target account or role does not exist.");
     }
 
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        role_id: nextRole.id,
-        is_active: parsed.data.isActive,
-      })
-      .eq("id", target.id);
+    try {
+      await execRun(
+        `UPDATE profiles SET role_id = ?1, is_active = ?2, updated_at = ?3 WHERE id = ?4`,
+        [nextRole.id, fromBool(parsed.data.isActive), new Date().toISOString(), target.id]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    if (!parsed.data.isActive) {
+      await revokeUserSessions({ userId: target.id });
     }
 
     await recordAuditLog({
@@ -177,7 +198,10 @@ export async function updateUserRoleAction(
       action: "profile.role_updated",
       entityType: "profile",
       entityId: target.id,
-      oldValues: { role_id: target.role_id, is_active: target.is_active } as unknown as Json,
+      oldValues: {
+        role_id: target.role_id,
+        is_active: toBool(target.is_active),
+      } as unknown as Json,
       newValues: { role_slug: nextRole.slug, is_active: parsed.data.isActive } as unknown as Json,
     });
 
@@ -209,20 +233,28 @@ export async function upsertPlatformSettingAction(
       return fail("VALIDATION_ERROR", "Setting value must be valid JSON.");
     }
 
-    const supabase = await createClient();
-    const { error } = await supabase.from("platform_settings").upsert(
-      {
-        key: parsed.data.key,
-        value: decodedJson,
-        description: parsed.data.description || null,
-        is_public: parsed.data.isPublic,
-        updated_by: actor.id,
-      },
-      { onConflict: "key" }
-    );
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const nowIso = new Date().toISOString();
+    try {
+      await execRun(
+        `INSERT INTO platform_settings (key, value, description, is_public, updated_by, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           description = excluded.description,
+           is_public = excluded.is_public,
+           updated_by = excluded.updated_by,
+           updated_at = excluded.updated_at`,
+        [
+          parsed.data.key,
+          JSON.stringify(decodedJson),
+          parsed.data.description || null,
+          fromBool(parsed.data.isPublic),
+          actor.id,
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -233,7 +265,7 @@ export async function upsertPlatformSettingAction(
       newValues: { key: parsed.data.key, is_public: parsed.data.isPublic } as unknown as Json,
     });
 
-    updateTag("cms");
+    revalidatePath("/");
     revalidatePath("/admin/settings");
     return ok({ key: parsed.data.key });
   } catch (error) {

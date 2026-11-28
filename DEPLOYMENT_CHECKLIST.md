@@ -1,114 +1,113 @@
-# ELEVANTE — Pre-Launch Preview & Go-Live Deployment Checklist
+# ELEVANTE — Local Panel Preview & Cloudflare Go-Live Checklist
 
-Use this runbook to preview **ELEVANTE** locally first, then configure the required external credentials and services before going live on production hosting (Vercel + Supabase + Resend).
+ELEVANTE runs natively on **Cloudflare Workers** (`@opennextjs/cloudflare`), **Cloudflare D1** (serverless SQLite database, Free Tier ready), optional **Cloudflare R2** (object storage, 10 GB/mo free tier), and **Resend** (transactional emails).
 
 ---
 
-## 1. Local Preview Before Going Live ("See It First")
+## 1. Local Preview — Inspect Both Customer (`/dashboard`) & Admin (`/admin`) Panels Now
 
-Run either command from the project root (`c:\Users\prana_b2roblq\Downloads\Main Projects\Elevante`):
+### Local Database Status (Already Applied & Seeded)
+Local D1 (`elevante-db`) in `.wrangler/state/v3/d1` is migrated (`0001_init.sql`, `0002_seed.sql`) and seeded with test accounts:
 
-### Option A — Production Build Preview (Matches Live Deployment Headers & Caching)
-```bash
-npm run build
-npm run start
-```
-Then open **[http://localhost:3000](http://localhost:3000)** in your browser.
+| Portal | Email | Password |
+| :--- | :--- | :--- |
+| **Super Admin Panel (`/admin`)** | `admin@elevante.local` | `ElevanteAdmin#2026` |
+| **Customer Portal (`/dashboard`)** | `client@elevante.local` | `ElevanteClient#2026` |
 
-### Option B — Fast Development Preview
+> [!NOTE]
+> The Customer demo account (`client@elevante.local`) already has sample project **`ELV-1001`** and quotation **`QT-1001`** ready to inspect, and `/admin/enquiries` has a sample lead so every chart, list, quotation view, and messaging thread works right away.
+
+### Run Locally on Next.js Dev (Port `3000`)
 ```bash
 npm run dev
 ```
-Then open **[http://localhost:3000](http://localhost:3000)** in your browser.
+Open **[http://localhost:3000/login](http://localhost:3000/login)** and sign in with either account above.
 
-### What Works Immediately Without `.env.local`
-- All public pages using curated CMS defaults: `/`, `/services`, `/services/[slug]`, `/portfolio`, `/portfolio/[slug]`, `/about`, `/faq`, `/contact`, `/privacy-policy`, `/terms`
-- Responsive desktop/mobile UI, Tailwind v4 styling, Motion animations, Three.js interactive hero scene (with SVG/reduced-motion fallback), dynamic service form preview, and `/login`, `/register`, `/forgot-password` validation screens
-- SEO metadata, `/robots.txt`, `/sitemap.xml`, security headers (`CSP`, `X-Frame-Options`, `nosniff`, `COOP`), and `/api/health` (`supabaseConfigured: false`, `databaseConfigured: false`)
+### Or Run in Real Cloudflare Worker Simulation (`workerd`, Port `8787`)
+```bash
+npm run preview
+```
 
-### What Activates Once Supabase & Resend Keys Are Added
-- User signup, email verification, password reset, login sessions (`/dashboard` & `/admin`)
-- Submitting project briefs (`/dashboard/projects/new`) and uploading attachments (`25 MB`)
-- Admin CRM, quotations, deliverables (`100 MB`), CMS/service/team/settings persistence, and audit logs
-- Transactional emails via Resend and Postgres-backed rate limiting
-
----
-
-## 2. External Credentials & Details Required From Pranav Before Live Production
-
-Complete these items before setting production hosting live:
-
-### A. Production Domain & Hosting (Vercel)
-1. **Final Domain URL:** Confirm your live production domain (e.g., `https://elevante.in`).
-2. **`NEXT_PUBLIC_SITE_URL`:** Set to your exact `https://` origin (used for canonical metadata, Schema.org JSON-LD, `sitemap.xml`, `robots.txt`, and email deep links).
-3. **DNS Records:** Point apex (`@`) and `www` DNS records at your Vercel project.
-4. **Environment Variables (Vercel -> Project Settings -> Environment Variables):** Add all 7 variables from [`.env.example`](./.env.example) across Production (and Preview as needed). Never expose server-only keys with `NEXT_PUBLIC_`.
-
-### B. Supabase Production Project
-Create a production Supabase project and collect:
-- `NEXT_PUBLIC_SUPABASE_URL` (public project URL)
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (public anon/publishable key)
-- `SUPABASE_SERVICE_ROLE_KEY` (**server-only secret** — keep strictly server-side)
-
-Then inside **Supabase Dashboard**:
-1. **Run SQL Migrations & Seed in Order** (via SQL Editor or `supabase db push`):
-   1. `supabase/migrations/202611250001_init_schema.sql`
-   2. `supabase/migrations/202611250002_rls_and_functions.sql`
-   3. `supabase/migrations/202611250003_storage_buckets.sql`
-   4. `supabase/seed.sql`
-2. **Verify Auth URL Configuration** (**Authentication -> URL Configuration**):
-   - **Site URL:** `https://<your-domain>`
-   - **Additional Redirect URLs:** `https://<your-domain>/api/auth/callback` (and keep `http://localhost:3000/api/auth/callback` if developing locally)
-3. **Verify Storage Buckets** (**Storage -> Buckets**):
-   - `public-media` (Public read, `50 MiB` limit)
-   - `project-attachments` (Private, signed URLs, `25 MiB` limit)
-   - `project-deliverables` (Private, signed URLs, `100 MiB` limit)
-
-### C. Initial `super_admin` Account Bootstrap
-1. Register your primary admin account via `/register` (or create the user in Supabase Auth) and confirm email verification.
-2. Promote that user to `super_admin` in the **Supabase SQL Editor**:
-   ```sql
-   UPDATE public.profiles
-   SET role_id = (SELECT id FROM public.roles WHERE slug = 'super_admin')
-   WHERE email = '<your-founder-email>';
-   ```
-3. Verify login redirects you to `/admin`.
-
-### D. Transactional Email (Resend + Domain DNS + Supabase Custom SMTP)
-1. **Resend Account & Domain:** Verify your sending domain in Resend (add SPF, DKIM, and DMARC DNS records at your domain registrar).
-2. **Server Environment Keys:**
-   - `RESEND_API_KEY` (**server-only secret**)
-   - `RESEND_FROM_EMAIL` (e.g., `Elevante <hello@elevante.in>` matching your verified Resend domain)
-   - `CONTACT_NOTIFICATION_EMAIL` (inbox receiving new contact enquiries and customer quotation/message alerts)
-3. **Supabase Custom SMTP:** In **Supabase -> Project Settings -> Authentication -> SMTP Settings**, configure Resend SMTP (`smtp.resend.com`, port `465` or `587`, username `resend`, password `<RESEND_API_KEY>`) so signup, confirmation, and password-reset emails originate reliably from your verified domain without Supabase's default rate limits.
-
-### E. Agency Business Profile, Team & Legal Content (Editable in `/admin`)
-Once logged in as `super_admin`:
-1. **Agency Contact & Currency Details (`/admin/settings` & `/admin/content`):** Set official agency support email, business phone number, location/address, and preferred quotation currency (`INR` / `USD`).
-2. **Founders & Team (`/admin/team` & `/admin/media`):** Upload real portraits and confirm final biographies for **Pranav Lamkhade** (Founder) and **Omkar Sable** (Co-Founder).
-3. **Portfolio Case Studies (`/admin/portfolio`):** Replace or update seeded case studies with verified client projects before marketing launch.
-4. **Legal Policies:** Review `/privacy-policy` and `/terms` with your final agency contact/jurisdiction wording.
-
-### F. Error Monitoring & Observability
-- `src/lib/observability/error-monitor.ts` emits structured JSON error events to server `stderr`, which Vercel Runtime Logs capture automatically. Attach a Vercel Log Drain or external alerting tool (e.g., Sentry) later if proactive Slack/email alerts are required.
+If you ever reset `.wrangler/state`, re-initialize local D1 cleanly with:
+```bash
+npm run db:migrate:local
+npm run db:seed:local
+```
 
 ---
 
-## 3. Final Pre-Launch Smoke Checks
+## 2. One-Time Cloudflare Account Setup & Live Deployment (Free Tier Compatible)
 
-1. **Automated Verification Gate (Zero Failures / Skips):**
+Your Cloudflare D1 database **`elevante-db`** (`database_id`: `30175cf9-14a8-4621-8d05-3b211b58a78f`, region `APAC`) is already provisioned and bound in [`wrangler.jsonc`](./wrangler.jsonc).
+
+### Step A — Enable Your Free `workers.dev` Subdomain
+1. Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/?to=/:account/workers/workers-and-pages).
+2. Opening **Workers & Pages** for the first time automatically creates your `<subdomain>.workers.dev` preview domain.
+
+### Step B — Authenticate Wrangler CLI
+```bash
+npx wrangler login
+```
+
+### Step C — Apply Production Migrations & Create Your Real Admin Account
+```bash
+npm run db:migrate:remote
+```
+Then create your real Founder Super Admin account on remote D1 (choose a strong password, never commit credentials):
+```bash
+SEED_ADMIN_EMAIL="pranavlamkhade21@gmail.com" SEED_ADMIN_PASSWORD="<your-strong-password>" node scripts/seed-local-d1.mjs --remote
+```
+
+### Step D — Configure Production Secrets on Cloudflare
+Set your HMAC/session signing secret and optional Resend keys directly in Cloudflare Secrets (never commit real values):
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+npx wrangler secret put AUTH_SECRET
+```
+Optional email delivery via Resend:
+```bash
+npx wrangler secret put RESEND_API_KEY
+```
+When ready to go live on your custom domain, update `NEXT_PUBLIC_SITE_URL`, `RESEND_FROM_EMAIL`, and `CONTACT_NOTIFICATION_EMAIL` inside [`wrangler.jsonc`](./wrangler.jsonc) `"vars"`.
+
+### Step E — Deploy to Cloudflare Workers
+```bash
+npm run deploy
+```
+
+---
+
+## 3. Connect Your Custom Domain on Cloudflare
+
+1. In [Cloudflare Dashboard](https://dash.cloudflare.com/), click **Add a domain** and enter your domain (e.g., `elevante.in`).
+2. Update your domain registrar's nameservers to the two Cloudflare nameservers shown on screen.
+3. Once the zone status becomes **Active**:
+   - Go to **Workers & Pages -> `elevante` -> Settings -> Domains & Routes -> + Add -> Custom Domain**.
+   - Add your root domain (`elevante.in`) and optionally `www.elevante.in` (Cloudflare provisions SSL/TLS and DNS records automatically).
+4. Update `NEXT_PUBLIC_SITE_URL` in [`wrangler.jsonc`](./wrangler.jsonc) to `https://<your-domain>` and re-run `npm run deploy`.
+
+---
+
+## 4. Optional Upgrade: Enable Cloudflare R2 for Large Files (>10 MB)
+
+Without R2 enabled, **ELEVANTE** automatically stores uploaded media, client reference attachments, and deliverables securely inside Cloudflare D1 (`blob_objects` / `blob_chunks`, capped at **10 MB per file** — ideal on a card-free Free account).
+
+To unlock **10 GB/mo free R2 storage** and **25 MB–100 MB** uploads:
+1. Enable **R2 Object Storage** in the [Cloudflare Dashboard](https://dash.cloudflare.com/).
+2. Create the bucket:
    ```bash
-   npm run format:check
-   npm test
-   npm run typecheck
-   npm run lint
-   npm run build
+   npx wrangler r2 bucket create elevante-storage
    ```
-2. **Health Endpoint Check (`GET /api/health`):** Confirm HTTP `200`, `Cache-Control: no-store`, `ok: true`, `supabaseConfigured: true`, `databaseConfigured: true`, `databaseReachable: true`.
-3. **Auth & Isolation Check:** Verify unauthenticated `/dashboard` and `/admin` redirect (`307`) to `/login`, and unauthenticated `POST /api/projects`, `POST /api/admin/media`, and `GET /api/projects/files/.../download` return `401`.
-4. **End-to-End Agency Flow Smoke Test:**
-   - Submit public `/contact` enquiry -> confirm saved in `/admin/enquiries` and Resend notification email arrives.
-   - Sign up as test customer -> submit brief on `/dashboard/projects/new` with an attachment -> verify customer cannot open `/admin`.
-   - As Admin, open `/admin/projects/[id]`, build & send a quotation -> confirm customer email notification.
-   - As Customer, accept quotation on `/dashboard/projects/[id]` -> as Admin, release deliverable -> as Customer, download deliverable and confirm `download_count` increments and `audit_logs` records events.
+3. Uncomment the `"r2_buckets"` block in [`wrangler.jsonc`](./wrangler.jsonc), run `npm run cf-typegen`, and re-run `npm run deploy`.
 
+---
+
+## 5. Verification Gate
+```bash
+npm run format:check
+npm test
+npm run typecheck
+npm run lint
+npx opennextjs-cloudflare build
+```
+Confirm **`GET /api/health`** returns HTTP `200`, `database.connected: true`, `database.tablesReady: true`, and `auth.configured: true`.

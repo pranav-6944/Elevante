@@ -1,12 +1,11 @@
 import "server-only";
-import { isSupabaseConfigured } from "@/config/env";
-import { createClient } from "@/lib/supabase/server";
+import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
 import {
   parseFieldOptions,
   parseValidationRules,
   type DynamicFieldSpec,
 } from "@/lib/validations/dynamic-form";
-import type { Database } from "@/types/database";
+import type { Database, FormFieldType, Json, PricingMode } from "@/types/database";
 
 export type ProjectRequestRow = Database["public"]["Tables"]["project_requests"]["Row"];
 export type ProjectFormResponseRow = Database["public"]["Tables"]["project_form_responses"]["Row"];
@@ -25,7 +24,7 @@ export interface PortalServiceOption {
   shortDescription: string;
   categoryName: string;
   estimatedTimeline: string | null;
-  pricingMode: Database["public"]["Tables"]["services"]["Row"]["pricing_mode"];
+  pricingMode: PricingMode;
   startingPriceMinor: number | null;
   currency: string;
   fields: DynamicFieldSpec[];
@@ -73,65 +72,128 @@ export interface CustomerDashboardOverview {
   recentNotifications: NotificationRow[];
 }
 
+export function mapProjectRequestRow(row: Record<string, unknown>): ProjectRequestRow {
+  return {
+    id: String(row.id),
+    project_code: String(row.project_code),
+    customer_id: String(row.customer_id),
+    service_id: String(row.service_id),
+    assigned_to: (row.assigned_to as string | null) ?? null,
+    title: String(row.title),
+    summary: String(row.summary),
+    status: String(row.status) as ProjectRequestRow["status"],
+    priority: String(row.priority) as ProjectRequestRow["priority"],
+    desired_deadline: (row.desired_deadline as string | null) ?? null,
+    budget_range: (row.budget_range as string | null) ?? null,
+    form_schema_snapshot: parseJsonValue<Json>(row.form_schema_snapshot, []),
+    submitted_at: String(row.submitted_at),
+    completed_at: (row.completed_at as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapFormResponseRow(row: Record<string, unknown>): ProjectFormResponseRow {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    field_id: (row.field_id as string | null) ?? null,
+    field_key: String(row.field_key),
+    field_label: String(row.field_label),
+    field_type: String(row.field_type) as FormFieldType,
+    response_value: parseJsonValue<Json>(row.response_value, ""),
+    display_order: Number(row.display_order ?? 0),
+    created_at: String(row.created_at),
+  };
+}
+
+function mapDeliverableRow(row: Record<string, unknown>): DeliverableRow {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    uploaded_by: String(row.uploaded_by),
+    title: String(row.title),
+    description: (row.description as string | null) ?? null,
+    version_label: String(row.version_label ?? "v1.0"),
+    bucket: String(row.bucket),
+    storage_path: String(row.storage_path),
+    original_filename: String(row.original_filename),
+    mime_type: String(row.mime_type),
+    file_size: Number(row.file_size ?? 0),
+    is_customer_accessible: toBool(row.is_customer_accessible),
+    download_count: Number(row.download_count ?? 0),
+    created_at: String(row.created_at),
+  };
+}
+
+function mapMessageRow(row: Record<string, unknown>): ProjectMessageRow {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    sender_id: String(row.sender_id),
+    message_type: String(row.message_type) as ProjectMessageRow["message_type"],
+    body: String(row.body),
+    is_internal_note: toBool(row.is_internal_note),
+    created_at: String(row.created_at),
+  };
+}
+
+function mapNotificationRow(row: Record<string, unknown>): NotificationRow {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    type: String(row.type),
+    title: String(row.title),
+    body: String(row.body),
+    link_url: (row.link_url as string | null) ?? null,
+    is_read: toBool(row.is_read),
+    read_at: (row.read_at as string | null) ?? null,
+    metadata: parseJsonValue<Json>(row.metadata, {}),
+    created_at: String(row.created_at),
+  };
+}
+
 export async function getUnreadNotificationCount(userId: string): Promise<number> {
-  if (!isSupabaseConfigured()) return 0;
+  if (!(await isD1Configured())) return 0;
 
-  const supabase = await createClient();
-  const { count } = await supabase
-    .from("notifications")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("is_read", false);
-
-  return count ?? 0;
+  const row = await queryOne<{ cnt: number }>(
+    `SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ?1 AND is_read = 0`,
+    [userId]
+  );
+  return row?.cnt ?? 0;
 }
 
 export async function getCustomerProjects(userId: string): Promise<CustomerProjectSummary[]> {
-  if (!isSupabaseConfigured()) return [];
+  if (!(await isD1Configured())) return [];
 
-  const supabase = await createClient();
-  const { data: projects } = await supabase
-    .from("project_requests")
-    .select("*")
-    .eq("customer_id", userId)
-    .order("created_at", { ascending: false });
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT pr.*, s.title AS _service_title, s.slug AS _service_slug
+     FROM project_requests pr
+     LEFT JOIN services s ON s.id = pr.service_id
+     WHERE pr.customer_id = ?1
+     ORDER BY pr.created_at DESC`,
+    [userId]
+  );
 
-  if (!projects || projects.length === 0) return [];
-
-  const serviceIds = Array.from(new Set(projects.map((p) => p.service_id)));
-  const { data: services } = await supabase
-    .from("services")
-    .select("id, title, slug")
-    .in("id", serviceIds);
-
-  const svcMap = new Map((services ?? []).map((s) => [s.id, s]));
-
-  return projects.map((project) => {
-    const svc = svcMap.get(project.service_id);
-    return {
-      ...project,
-      serviceTitle: svc?.title ?? "Custom Service",
-      serviceSlug: svc?.slug ?? null,
-    };
-  });
+  return rows.map((row) => ({
+    ...mapProjectRequestRow(row),
+    serviceTitle: (row._service_title as string | null) ?? "Custom Service",
+    serviceSlug: (row._service_slug as string | null) ?? null,
+  }));
 }
 
 export async function getCustomerNotifications(userId: string): Promise<NotificationRow[]> {
-  if (!isSupabaseConfigured()) return [];
+  if (!(await isD1Configured())) return [];
 
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("notifications")
-    .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  return data ?? [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM notifications WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 50`,
+    [userId]
+  );
+  return rows.map(mapNotificationRow);
 }
 
 export async function getCustomerDashboardData(userId: string): Promise<CustomerDashboardOverview> {
-  if (!isSupabaseConfigured()) {
+  if (!(await isD1Configured())) {
     return {
       totalProjects: 0,
       activeProjects: 0,
@@ -149,17 +211,11 @@ export async function getCustomerDashboardData(userId: string): Promise<Customer
     getUnreadNotificationCount(userId),
   ]);
 
-  const activeProjects = projects.filter(
-    (p) => !["completed", "cancelled"].includes(p.status)
-  ).length;
-  const quotedProjects = projects.filter((p) => p.status === "quoted").length;
-  const completedProjects = projects.filter((p) => p.status === "completed").length;
-
   return {
     totalProjects: projects.length,
-    activeProjects,
-    quotedProjects,
-    completedProjects,
+    activeProjects: projects.filter((p) => !["completed", "cancelled"].includes(p.status)).length,
+    quotedProjects: projects.filter((p) => p.status === "quoted").length,
+    completedProjects: projects.filter((p) => p.status === "completed").length,
     unreadNotifications: unreadCount,
     recentProjects: projects.slice(0, 5),
     recentNotifications: notifications.slice(0, 5),
@@ -170,82 +226,59 @@ export async function getCustomerProjectDetail(
   userId: string,
   projectId: string
 ): Promise<CustomerProjectDetailData | null> {
-  if (!isSupabaseConfigured()) return null;
+  if (!(await isD1Configured())) return null;
 
-  const supabase = await createClient();
-  const { data: project } = await supabase
-    .from("project_requests")
-    .select("*")
-    .eq("id", projectId)
-    .eq("customer_id", userId)
-    .maybeSingle();
+  const rawProject = await queryOne<Record<string, unknown>>(
+    `SELECT * FROM project_requests WHERE id = ?1 AND customer_id = ?2`,
+    [projectId, userId]
+  );
+  if (!rawProject) return null;
 
-  if (!project) return null;
+  const project = mapProjectRequestRow(rawProject);
+  const [service, rawResponses, statusHistory, files, rawDeliverables, quotations, rawMessages] =
+    await Promise.all([
+      queryOne<{ id: string; title: string; slug: string }>(
+        `SELECT id, title, slug FROM services WHERE id = ?1`,
+        [project.service_id]
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM project_form_responses WHERE project_id = ?1 ORDER BY display_order ASC`,
+        [project.id]
+      ),
+      queryAll<ProjectStatusHistoryRow>(
+        `SELECT * FROM project_status_history WHERE project_id = ?1 ORDER BY created_at DESC`,
+        [project.id]
+      ),
+      queryAll<ProjectFileRow>(
+        `SELECT * FROM project_files WHERE project_id = ?1 ORDER BY created_at DESC`,
+        [project.id]
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM deliverables WHERE project_id = ?1 AND is_customer_accessible = 1 ORDER BY created_at DESC`,
+        [project.id]
+      ),
+      queryAll<QuotationRow>(
+        `SELECT * FROM quotations WHERE project_id = ?1 AND status != 'draft' ORDER BY version DESC`,
+        [project.id]
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM project_messages WHERE project_id = ?1 AND is_internal_note = 0 ORDER BY created_at ASC`,
+        [project.id]
+      ),
+    ]);
 
-  const [
-    { data: service },
-    { data: responses },
-    { data: statusHistory },
-    { data: files },
-    { data: deliverables },
-    { data: quotations },
-    { data: messages },
-  ] = await Promise.all([
-    supabase.from("services").select("id, title, slug").eq("id", project.service_id).maybeSingle(),
-    supabase
-      .from("project_form_responses")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("display_order", { ascending: true }),
-    supabase
-      .from("project_status_history")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("project_files")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("deliverables")
-      .select("*")
-      .eq("project_id", project.id)
-      .eq("is_customer_accessible", true)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("quotations")
-      .select("*")
-      .eq("project_id", project.id)
-      .neq("status", "draft")
-      .order("version", { ascending: false }),
-    supabase
-      .from("project_messages")
-      .select("*")
-      .eq("project_id", project.id)
-      .eq("is_internal_note", false)
-      .order("created_at", { ascending: true }),
-  ]);
-
-  const quotationList = quotations ?? [];
-  let itemsByQuote = new Map<string, QuotationItemRow[]>();
-
-  if (quotationList.length > 0) {
-    const { data: items } = await supabase
-      .from("quotation_items")
-      .select("*")
-      .in(
-        "quotation_id",
-        quotationList.map((q) => q.id)
-      )
-      .order("display_order", { ascending: true });
-
-    itemsByQuote = (items ?? []).reduce((map, item) => {
-      const existing = map.get(item.quotation_id) ?? [];
+  const itemsByQuote = new Map<string, QuotationItemRow[]>();
+  if (quotations.length > 0) {
+    const placeholders = quotations.map((_, i) => `?${i + 1}`).join(",");
+    const items = await queryAll<QuotationItemRow>(
+      `SELECT * FROM quotation_items WHERE quotation_id IN (${placeholders}) ORDER BY display_order ASC`,
+      quotations.map((q) => q.id)
+    );
+    for (const item of items) {
+      const existing = itemsByQuote.get(item.quotation_id) ?? [];
       existing.push(item);
-      map.set(item.quotation_id, existing);
-      return map;
-    }, new Map<string, QuotationItemRow[]>());
+      itemsByQuote.set(item.quotation_id, existing);
+    }
   }
 
   return {
@@ -254,45 +287,42 @@ export async function getCustomerProjectDetail(
       serviceTitle: service?.title ?? "Custom Service",
       serviceSlug: service?.slug ?? null,
     },
-    responses: responses ?? [],
-    statusHistory: statusHistory ?? [],
-    files: files ?? [],
-    deliverables: deliverables ?? [],
-    quotations: quotationList.map((q) => ({
+    responses: rawResponses.map(mapFormResponseRow),
+    statusHistory,
+    files,
+    deliverables: rawDeliverables.map(mapDeliverableRow),
+    quotations: quotations.map((q) => ({
       ...q,
       items: itemsByQuote.get(q.id) ?? [],
     })),
-    messages: messages ?? [],
+    messages: rawMessages.map(mapMessageRow),
   };
 }
 
 export async function getCustomerFilesData(userId: string): Promise<CustomerFileItem[]> {
-  if (!isSupabaseConfigured()) return [];
+  if (!(await isD1Configured())) return [];
 
   const projects = await getCustomerProjects(userId);
   if (projects.length === 0) return [];
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
   const projectIds = projects.map((p) => p.id);
+  const placeholders = projectIds.map((_, i) => `?${i + 1}`).join(",");
 
-  const supabase = await createClient();
-  const [{ data: refFiles }, { data: deliverables }] = await Promise.all([
-    supabase
-      .from("project_files")
-      .select("*")
-      .in("project_id", projectIds)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("deliverables")
-      .select("*")
-      .in("project_id", projectIds)
-      .eq("is_customer_accessible", true)
-      .order("created_at", { ascending: false }),
+  const [refFiles, rawDeliverables] = await Promise.all([
+    queryAll<ProjectFileRow>(
+      `SELECT * FROM project_files WHERE project_id IN (${placeholders}) ORDER BY created_at DESC`,
+      projectIds
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM deliverables WHERE project_id IN (${placeholders}) AND is_customer_accessible = 1 ORDER BY created_at DESC`,
+      projectIds
+    ),
   ]);
 
   const items: CustomerFileItem[] = [];
 
-  for (const file of refFiles ?? []) {
+  for (const file of refFiles) {
     const proj = projectMap.get(file.project_id);
     if (!proj) continue;
     items.push({
@@ -304,12 +334,12 @@ export async function getCustomerFilesData(userId: string): Promise<CustomerFile
       title: file.original_filename,
       originalFilename: file.original_filename,
       mimeType: file.mime_type,
-      fileSize: file.file_size,
+      fileSize: Number(file.file_size),
       createdAt: file.created_at,
     });
   }
 
-  for (const del of deliverables ?? []) {
+  for (const del of rawDeliverables.map(mapDeliverableRow)) {
     const proj = projectMap.get(del.project_id);
     if (!proj) continue;
     items.push({
@@ -330,63 +360,57 @@ export async function getCustomerFilesData(userId: string): Promise<CustomerFile
 }
 
 export async function getPortalServicesForPicker(): Promise<PortalServiceOption[]> {
-  if (!isSupabaseConfigured()) return [];
+  if (!(await isD1Configured())) return [];
 
-  const supabase = await createClient();
-  const [{ data: categories }, { data: services }, { data: fields }] = await Promise.all([
-    supabase
-      .from("service_categories")
-      .select("id, name")
-      .eq("is_published", true)
-      .is("deleted_at", null),
-    supabase
-      .from("services")
-      .select("*")
-      .eq("is_published", true)
-      .is("deleted_at", null)
-      .order("display_order", { ascending: true }),
-    supabase
-      .from("service_form_fields")
-      .select("*")
-      .eq("is_active", true)
-      .order("display_order", { ascending: true }),
+  const [categories, rawServices, rawFields] = await Promise.all([
+    queryAll<{ id: string; name: string }>(
+      `SELECT id, name FROM service_categories WHERE is_published = 1 AND deleted_at IS NULL`
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM services WHERE is_published = 1 AND deleted_at IS NULL ORDER BY display_order ASC`
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM service_form_fields WHERE is_active = 1 ORDER BY display_order ASC`
+    ),
   ]);
-
-  if (!services || !categories) return [];
 
   const catMap = new Map(categories.map((c) => [c.id, c]));
   const fieldsByService = new Map<string, DynamicFieldSpec[]>();
 
-  for (const field of fields ?? []) {
-    const list = fieldsByService.get(field.service_id) ?? [];
+  for (const field of rawFields) {
+    const serviceId = String(field.service_id);
+    const list = fieldsByService.get(serviceId) ?? [];
     list.push({
-      id: field.id,
-      fieldKey: field.field_key,
-      label: field.label,
-      fieldType: field.field_type,
-      placeholder: field.placeholder,
-      helpText: field.help_text,
-      options: parseFieldOptions(field.options),
-      validationRules: parseValidationRules(field.validation_rules),
-      isRequired: field.is_required,
-      displayOrder: field.display_order,
-      isActive: field.is_active,
+      id: String(field.id),
+      fieldKey: String(field.field_key),
+      label: String(field.label),
+      fieldType: String(field.field_type) as FormFieldType,
+      placeholder: (field.placeholder as string | null) ?? null,
+      helpText: (field.help_text as string | null) ?? null,
+      options: parseFieldOptions(parseJsonValue<Json>(field.options, [])),
+      validationRules: parseValidationRules(parseJsonValue<Json>(field.validation_rules, {})),
+      isRequired: toBool(field.is_required),
+      displayOrder: Number(field.display_order ?? 0),
+      isActive: toBool(field.is_active),
     });
-    fieldsByService.set(field.service_id, list);
+    fieldsByService.set(serviceId, list);
   }
 
-  return services
-    .filter((svc) => catMap.has(svc.category_id))
+  return rawServices
+    .filter((svc) => catMap.has(String(svc.category_id)))
     .map((svc) => ({
-      id: svc.id,
-      title: svc.title,
-      slug: svc.slug,
-      shortDescription: svc.short_description,
-      categoryName: catMap.get(svc.category_id)!.name,
-      estimatedTimeline: svc.estimated_timeline,
-      pricingMode: svc.pricing_mode,
-      startingPriceMinor: svc.starting_price_minor,
-      currency: svc.currency,
-      fields: fieldsByService.get(svc.id) ?? [],
+      id: String(svc.id),
+      title: String(svc.title),
+      slug: String(svc.slug),
+      shortDescription: String(svc.short_description),
+      categoryName: catMap.get(String(svc.category_id))!.name,
+      estimatedTimeline: (svc.estimated_timeline as string | null) ?? null,
+      pricingMode: String(svc.pricing_mode) as PricingMode,
+      startingPriceMinor:
+        svc.starting_price_minor === null || svc.starting_price_minor === undefined
+          ? null
+          : Number(svc.starting_price_minor),
+      currency: String(svc.currency ?? "INR"),
+      fields: fieldsByService.get(String(svc.id)) ?? [],
     }));
 }

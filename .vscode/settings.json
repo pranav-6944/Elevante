@@ -3,5 +3,11 @@
   "files.associations": {
     "*.css": "tailwindcss"
   },
+  "json.schemas": [
+    {
+      "fileMatch": ["/wrangler.jsonc"],
+      "url": "./node_modules/wrangler/config-schema.json"
+    }
+  ],
   "typescript.tsdk": "node_modules/typescript/lib"
 }

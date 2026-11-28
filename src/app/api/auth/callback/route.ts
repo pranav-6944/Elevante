@@ -1,49 +1,70 @@
-import type { EmailOtpType } from "@supabase/supabase-js";
-import { NextResponse, type NextRequest } from "next/server";
-import { isSupabaseConfigured } from "@/config/env";
+import { NextResponse } from "next/server";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
-import { createClient } from "@/lib/supabase/server";
+import { createUserSession } from "@/lib/auth/session";
+import { sha256Hex } from "@/lib/db/crypto-auth";
+import { execRun, isD1Configured, queryOne } from "@/lib/db/d1";
+import { extractClientIp } from "@/lib/security/ip";
 
-const ALLOWED_OTP_TYPES: readonly EmailOtpType[] = [
-  "signup",
-  "invite",
-  "magiclink",
-  "recovery",
-  "email_change",
-  "email",
-];
+interface TokenLookupRow {
+  id: string;
+  user_id: string;
+  purpose: "email_verification" | "password_reset";
+  expires_at: string;
+  used_at: string | null;
+  is_active: number | boolean;
+}
 
-export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
-  const code = searchParams.get("code");
-  const tokenHash = searchParams.get("token_hash");
-  const type = searchParams.get("type");
+export async function GET(request: Request) {
+  const { searchParams, origin } = new URL(request.url);
+  const rawToken = searchParams.get("token")?.trim();
   const next = sanitizeRedirectPath(searchParams.get("next"), "/dashboard");
 
-  if (!isSupabaseConfigured()) {
-    return NextResponse.redirect(new URL("/login?error=supabase_not_configured", origin));
+  if (!(await isD1Configured())) {
+    return NextResponse.redirect(`${origin}/login?error=database_not_configured`);
   }
 
-  const supabase = await createClient();
+  if (!rawToken || !/^[0-9a-f]{32,128}$/i.test(rawToken)) {
+    return NextResponse.redirect(`${origin}/login?error=invalid_auth_link`);
+  }
 
-  if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      return NextResponse.redirect(new URL(next, origin));
+  try {
+    const tokenHash = await sha256Hex(rawToken);
+    const nowIso = new Date().toISOString();
+
+    const record = await queryOne<TokenLookupRow>(
+      `SELECT t.id, t.user_id, t.purpose, t.expires_at, t.used_at, p.is_active
+       FROM auth_tokens t
+       JOIN profiles p ON p.id = t.user_id
+       WHERE t.token_hash = ?1`,
+      [tokenHash]
+    );
+
+    if (!record || record.used_at !== null || record.expires_at <= nowIso || !record.is_active) {
+      return NextResponse.redirect(`${origin}/login?error=verification_failed`);
     }
-    return NextResponse.redirect(new URL("/login?error=auth_callback_failed", origin));
-  }
 
-  if (tokenHash && type && ALLOWED_OTP_TYPES.includes(type as EmailOtpType)) {
-    const { error } = await supabase.auth.verifyOtp({
-      type: type as EmailOtpType,
-      token_hash: tokenHash,
+    await execRun(`UPDATE auth_tokens SET used_at = ?1 WHERE id = ?2`, [nowIso, record.id]);
+
+    if (record.purpose === "email_verification") {
+      await execRun(
+        `UPDATE auth_credentials SET email_verified_at = ?1, updated_at = ?1 WHERE user_id = ?2`,
+        [nowIso, record.user_id]
+      );
+    }
+
+    await createUserSession({
+      userId: record.user_id,
+      ipAddress: extractClientIp(request.headers),
+      userAgent: request.headers.get("user-agent"),
     });
-    if (!error) {
-      return NextResponse.redirect(new URL(next, origin));
-    }
-    return NextResponse.redirect(new URL("/login?error=verification_failed", origin));
-  }
 
-  return NextResponse.redirect(new URL("/login?error=invalid_auth_link", origin));
+    const destination =
+      record.purpose === "password_reset"
+        ? "/reset-password"
+        : sanitizeRedirectPath(next, "/dashboard");
+
+    return NextResponse.redirect(`${origin}${destination}`);
+  } catch {
+    return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);
+  }
 }

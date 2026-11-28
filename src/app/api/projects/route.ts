@@ -1,7 +1,17 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
-import { isAdminSupabaseConfigured, isSupabaseConfigured } from "@/config/env";
 import { requireAuth } from "@/lib/auth/guards";
+import {
+  execRun,
+  getD1Database,
+  isD1Configured,
+  nextSequenceCode,
+  normalizeD1Error,
+  parseJsonValue,
+  queryAll,
+  queryOne,
+  toBool,
+} from "@/lib/db/d1";
 import { sendProjectSubmittedEmails } from "@/lib/email/resend";
 import { extractClientIp } from "@/lib/security/ip";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
@@ -10,9 +20,7 @@ import {
   uploadProjectAttachments,
 } from "@/lib/services/attachment-upload.service";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
-import { AppError, normalizeActionError, normalizeDatabaseError } from "@/lib/utils/errors";
+import { AppError, normalizeActionError } from "@/lib/utils/errors";
 import {
   parseFieldOptions,
   parseValidationRules,
@@ -20,32 +28,30 @@ import {
   type DynamicFieldSpec,
 } from "@/lib/validations/dynamic-form";
 import { createProjectRequestSchema } from "@/lib/validations/projects";
-import type { Json } from "@/types/database";
+import type { FormFieldType, Json } from "@/types/database";
 
 export async function POST(request: Request) {
   try {
     const actor = await requireAuth();
 
-    if (!isSupabaseConfigured()) {
+    if (!(await isD1Configured())) {
       return NextResponse.json(
         {
           ok: false,
           error: {
             code: "CONFIGURATION_ERROR",
-            message: "Supabase environment is not configured.",
+            message: "Cloudflare D1 database binding is not configured.",
           },
         },
         { status: 503 }
       );
     }
 
-    if (isAdminSupabaseConfigured()) {
-      await enforceRateLimit({
-        key: `project-submit:${actor.id}`,
-        maxRequests: 10,
-        windowSeconds: 3600,
-      });
-    }
+    await enforceRateLimit({
+      key: `project-submit:${actor.id}`,
+      maxRequests: 10,
+      windowSeconds: 3600,
+    });
 
     const formData = await request.formData();
     const rawPayload = formData.get("payload");
@@ -74,17 +80,18 @@ export async function POST(request: Request) {
       );
     }
 
-    // Validate all attached files upfront before creating any database rows
     const validatedFiles = parseAndValidateAttachmentFiles(formData);
 
-    const supabase = await createClient();
-    const { data: service } = await supabase
-      .from("services")
-      .select("id, category_id, title, slug, is_published, deleted_at")
-      .eq("id", parsed.data.serviceId)
-      .eq("is_published", true)
-      .is("deleted_at", null)
-      .maybeSingle();
+    const service = await queryOne<{
+      id: string;
+      category_id: string;
+      title: string;
+      slug: string;
+    }>(
+      `SELECT id, category_id, title, slug FROM services
+       WHERE id = ?1 AND is_published = 1 AND deleted_at IS NULL`,
+      [parsed.data.serviceId]
+    );
 
     if (!service) {
       return NextResponse.json(
@@ -96,20 +103,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const [{ data: category }, { data: rawFields }] = await Promise.all([
-      supabase
-        .from("service_categories")
-        .select("id")
-        .eq("id", service.category_id)
-        .eq("is_published", true)
-        .is("deleted_at", null)
-        .maybeSingle(),
-      supabase
-        .from("service_form_fields")
-        .select("*")
-        .eq("service_id", service.id)
-        .eq("is_active", true)
-        .order("display_order", { ascending: true }),
+    const [category, rawFields] = await Promise.all([
+      queryOne<{ id: string }>(
+        `SELECT id FROM service_categories
+         WHERE id = ?1 AND is_published = 1 AND deleted_at IS NULL`,
+        [service.category_id]
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM service_form_fields
+         WHERE service_id = ?1 AND is_active = 1
+         ORDER BY display_order ASC`,
+        [service.id]
+      ),
     ]);
 
     if (!category) {
@@ -122,21 +127,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const fieldSpecs: DynamicFieldSpec[] = (rawFields ?? []).map((f) => ({
-      id: f.id,
-      fieldKey: f.field_key,
-      label: f.label,
-      fieldType: f.field_type,
-      placeholder: f.placeholder,
-      helpText: f.help_text,
-      options: parseFieldOptions(f.options),
-      validationRules: parseValidationRules(f.validation_rules),
-      isRequired: f.is_required,
-      displayOrder: f.display_order,
-      isActive: f.is_active,
+    const fieldSpecs: DynamicFieldSpec[] = rawFields.map((f) => ({
+      id: String(f.id),
+      fieldKey: String(f.field_key),
+      label: String(f.label),
+      fieldType: String(f.field_type) as FormFieldType,
+      placeholder: (f.placeholder as string | null) ?? null,
+      helpText: (f.help_text as string | null) ?? null,
+      options: parseFieldOptions(parseJsonValue<Json>(f.options, [])),
+      validationRules: parseValidationRules(parseJsonValue<Json>(f.validation_rules, {})),
+      isRequired: toBool(f.is_required),
+      displayOrder: Number(f.display_order ?? 0),
+      isActive: toBool(f.is_active),
     }));
 
-    // Merge real uploaded attachment names into dynamic file-type fields
     const dynamicInput: Record<string, unknown> = { ...parsed.data.dynamicResponses };
     for (const spec of fieldSpecs) {
       if (spec.fieldType === "file") {
@@ -166,119 +170,138 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: project, error: projectError } = await supabase
-      .from("project_requests")
-      .insert({
-        customer_id: actor.id,
-        service_id: service.id,
-        title: parsed.data.title,
-        summary: parsed.data.summary,
-        status: "submitted",
-        priority: parsed.data.priority,
-        desired_deadline: parsed.data.desiredDeadline || null,
-        budget_range: parsed.data.budgetRange || null,
-        form_schema_snapshot: briefValidation.schemaSnapshot as unknown as Json,
-      })
-      .select("id, project_code")
-      .single();
+    const projectId = crypto.randomUUID();
+    const projectCode = await nextSequenceCode("project_code", "ELV");
+    const nowIso = new Date().toISOString();
 
-    if (projectError || !project) {
-      throw normalizeDatabaseError(projectError, "Could not submit your project request.");
+    try {
+      await execRun(
+        `INSERT INTO project_requests (
+           id, project_code, customer_id, service_id, title, summary, status, priority,
+           desired_deadline, budget_range, form_schema_snapshot, submitted_at, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'submitted', ?7, ?8, ?9, ?10, ?11, ?11, ?11)`,
+        [
+          projectId,
+          projectCode,
+          actor.id,
+          service.id,
+          parsed.data.title,
+          parsed.data.summary,
+          parsed.data.priority,
+          parsed.data.desiredDeadline || null,
+          parsed.data.budgetRange || null,
+          JSON.stringify(briefValidation.schemaSnapshot),
+          nowIso,
+        ]
+      );
+    } catch (projectErr) {
+      throw normalizeD1Error(projectErr, "Could not submit your project request.");
     }
 
     if (briefValidation.responses.length > 0) {
-      const responseRows = briefValidation.responses.map((resp) => ({
-        project_id: project.id,
-        field_id: resp.fieldId,
-        field_key: resp.fieldKey,
-        field_label: resp.fieldLabel,
-        field_type: resp.fieldType,
-        response_value: resp.responseValue,
-        display_order: resp.displayOrder,
-      }));
-
-      const { error: responsesError } = await supabase
-        .from("project_form_responses")
-        .insert(responseRows);
-
-      if (responsesError) {
-        await supabase.from("project_requests").delete().eq("id", project.id);
-        throw normalizeDatabaseError(responsesError, "Could not store brief responses.");
+      const db = await getD1Database();
+      try {
+        await db.batch(
+          briefValidation.responses.map((resp) =>
+            db
+              .prepare(
+                `INSERT INTO project_form_responses (
+                   id, project_id, field_id, field_key, field_label, field_type, response_value, display_order, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+              )
+              .bind(
+                crypto.randomUUID(),
+                projectId,
+                resp.fieldId,
+                resp.fieldKey,
+                resp.fieldLabel,
+                resp.fieldType,
+                JSON.stringify(resp.responseValue),
+                resp.displayOrder,
+                nowIso
+              )
+          )
+        );
+      } catch (responsesError) {
+        await execRun(`DELETE FROM project_requests WHERE id = ?1`, [projectId]).catch(
+          () => undefined
+        );
+        throw normalizeD1Error(responsesError, "Could not store brief responses.");
       }
     }
 
     if (validatedFiles.length > 0) {
       try {
         await uploadProjectAttachments({
-          supabase,
-          projectId: project.id,
+          projectId,
           uploaderUid: actor.id,
           files: validatedFiles,
         });
       } catch (uploadError) {
-        if (isAdminSupabaseConfigured()) {
-          await createAdminClient().from("project_requests").delete().eq("id", project.id);
-        } else {
-          await supabase.from("project_requests").delete().eq("id", project.id);
-        }
+        await execRun(`DELETE FROM project_requests WHERE id = ?1`, [projectId]).catch(
+          () => undefined
+        );
         throw uploadError;
       }
     }
 
-    if (isAdminSupabaseConfigured()) {
-      const admin = createAdminClient();
-      const clientIp = extractClientIp(request.headers);
+    const clientIp = extractClientIp(request.headers);
 
-      await Promise.allSettled([
-        admin.from("project_status_history").insert({
-          project_id: project.id,
-          from_status: null,
-          to_status: "submitted",
-          changed_by: actor.id,
-          note: "Project request submitted through Customer Portal.",
-        }),
-        admin.from("notifications").insert({
-          user_id: actor.id,
-          type: "project_submitted",
-          title: `Project Request Submitted (${project.project_code})`,
-          body: `Your brief for "${parsed.data.title}" (${service.title}) is now under review.`,
-          link_url: `/dashboard/projects/${project.id}`,
-          metadata: { project_id: project.id, project_code: project.project_code },
-        }),
-        recordAuditLog({
-          actorId: actor.id,
-          actorEmail: actor.email,
-          action: "project_request.created",
-          entityType: "project_request",
-          entityId: project.id,
-          newValues: {
-            project_code: project.project_code,
-            service_id: service.id,
-            title: parsed.data.title,
-            attachment_count: validatedFiles.length,
-          } as unknown as Json,
-          ipAddress: clientIp,
-          userAgent: request.headers.get("user-agent"),
-        }),
-        sendProjectSubmittedEmails({
-          projectCode: project.project_code,
-          projectTitle: parsed.data.title,
-          serviceTitle: service.title,
-          customerName: actor.fullName,
-          customerEmail: actor.email,
-        }),
-      ]);
-    }
+    await Promise.allSettled([
+      execRun(
+        `INSERT INTO project_status_history (id, project_id, from_status, to_status, changed_by, note, created_at)
+         VALUES (?1, ?2, NULL, 'submitted', ?3, ?4, ?5)`,
+        [
+          crypto.randomUUID(),
+          projectId,
+          actor.id,
+          "Project request submitted through Customer Portal.",
+          nowIso,
+        ]
+      ),
+      execRun(
+        `INSERT INTO notifications (id, user_id, type, title, body, link_url, metadata, created_at)
+         VALUES (?1, ?2, 'project_submitted', ?3, ?4, ?5, ?6, ?7)`,
+        [
+          crypto.randomUUID(),
+          actor.id,
+          `Project Request Submitted (${projectCode})`,
+          `Your brief for "${parsed.data.title}" (${service.title}) is now under review.`,
+          `/dashboard/projects/${projectId}`,
+          JSON.stringify({ project_id: projectId, project_code: projectCode }),
+          nowIso,
+        ]
+      ),
+      recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: "project_request.created",
+        entityType: "project_request",
+        entityId: projectId,
+        newValues: {
+          project_code: projectCode,
+          service_id: service.id,
+          title: parsed.data.title,
+          attachment_count: validatedFiles.length,
+        } as unknown as Json,
+        ipAddress: clientIp,
+        userAgent: request.headers.get("user-agent"),
+      }),
+      sendProjectSubmittedEmails({
+        projectCode,
+        projectTitle: parsed.data.title,
+        serviceTitle: service.title,
+        customerName: actor.fullName,
+        customerEmail: actor.email,
+      }),
+    ]);
 
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/projects");
     revalidatePath("/dashboard/files");
     revalidatePath("/dashboard/notifications");
 
-    return NextResponse.json(
-      { ok: true, data: { id: project.id, projectCode: project.project_code } },
-      { status: 201 }
-    );
+    return NextResponse.json({ ok: true, data: { id: projectId, projectCode } }, { status: 201 });
   } catch (error) {
     const normalized = normalizeActionError(error);
     const status = error instanceof AppError ? error.statusCode : 500;

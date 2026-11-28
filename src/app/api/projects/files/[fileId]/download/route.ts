@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAdminSupabaseConfigured, isSupabaseConfigured } from "@/config/env";
 import { requireAuth } from "@/lib/auth/guards";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { execRun, isD1Configured, queryOne, toBool } from "@/lib/db/d1";
+import { getStoredObject, type StorageBucketName } from "@/lib/storage/blobs";
 import { AppError, normalizeActionError } from "@/lib/utils/errors";
 import { canUserDownloadFile, isValidStoragePrefixForProject } from "@/lib/validations/projects";
 
@@ -14,18 +13,19 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
   try {
     const actor = await requireAuth();
 
-    if (!isSupabaseConfigured()) {
+    if (!(await isD1Configured())) {
       return NextResponse.json(
         {
           ok: false,
           error: {
             code: "CONFIGURATION_ERROR",
-            message: "Supabase environment is not configured.",
+            message: "Cloudflare D1 database binding is not configured.",
           },
         },
         { status: 503 }
       );
     }
+
     const { fileId: rawFileId } = await context.params;
     const parsedId = fileIdSchema.safeParse(rawFileId);
 
@@ -41,21 +41,26 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
     const kind = parsedKind.success ? parsedKind.data : "reference";
     const jsonMode = url.searchParams.get("mode") === "json";
 
-    const supabase = await createClient();
-
     let projectId = "";
     let bucket = "";
     let storagePath = "";
     let originalFilename = "download";
+    let mimeType = "application/octet-stream";
     let isCustomerAccessible = true;
-    let currentDownloadCount = 0;
 
     if (kind === "deliverable") {
-      const { data: deliverable } = await supabase
-        .from("deliverables")
-        .select("*")
-        .eq("id", parsedId.data)
-        .maybeSingle();
+      const deliverable = await queryOne<{
+        project_id: string;
+        bucket: string;
+        storage_path: string;
+        original_filename: string;
+        mime_type: string;
+        is_customer_accessible: number | boolean;
+      }>(
+        `SELECT project_id, bucket, storage_path, original_filename, mime_type, is_customer_accessible
+         FROM deliverables WHERE id = ?1`,
+        [parsedId.data]
+      );
 
       if (!deliverable) {
         return NextResponse.json(
@@ -68,18 +73,20 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
       bucket = deliverable.bucket;
       storagePath = deliverable.storage_path;
       originalFilename = deliverable.original_filename;
-      isCustomerAccessible = deliverable.is_customer_accessible;
-      currentDownloadCount = deliverable.download_count;
-      bucket = deliverable.bucket;
-      storagePath = deliverable.storage_path;
-      originalFilename = deliverable.original_filename;
-      isCustomerAccessible = deliverable.is_customer_accessible;
+      mimeType = deliverable.mime_type;
+      isCustomerAccessible = toBool(deliverable.is_customer_accessible);
     } else {
-      const { data: projectFile } = await supabase
-        .from("project_files")
-        .select("*")
-        .eq("id", parsedId.data)
-        .maybeSingle();
+      const projectFile = await queryOne<{
+        project_id: string;
+        bucket: string;
+        storage_path: string;
+        original_filename: string;
+        mime_type: string;
+      }>(
+        `SELECT project_id, bucket, storage_path, original_filename, mime_type
+         FROM project_files WHERE id = ?1`,
+        [parsedId.data]
+      );
 
       if (!projectFile) {
         return NextResponse.json(
@@ -92,13 +99,14 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
       bucket = projectFile.bucket;
       storagePath = projectFile.storage_path;
       originalFilename = projectFile.original_filename;
+      mimeType = projectFile.mime_type;
     }
 
-    const { data: project } = await supabase
-      .from("project_requests")
-      .select("id, customer_id, assigned_to")
-      .eq("id", projectId)
-      .maybeSingle();
+    const project = await queryOne<{
+      id: string;
+      customer_id: string;
+      assigned_to: string | null;
+    }>(`SELECT id, customer_id, assigned_to FROM project_requests WHERE id = ?1`, [projectId]);
 
     if (!project) {
       return NextResponse.json(
@@ -130,39 +138,47 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
       );
     }
 
-    const { data: signed, error: signError } = await supabase.storage
-      .from(bucket)
-      .createSignedUrl(storagePath, 60, {
-        download: originalFilename,
-      });
-
-    if (signError || !signed?.signedUrl) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: { code: "DATABASE_ERROR", message: "Unable to generate download link." },
-        },
-        { status: 500 }
-      );
-    }
-
-    if (kind === "deliverable" && actor.role === "customer" && isAdminSupabaseConfigured()) {
-      await createAdminClient()
-        .from("deliverables")
-        .update({ download_count: currentDownloadCount + 1 })
-        .eq("id", parsedId.data);
-    }
-
     if (jsonMode) {
       return NextResponse.json(
-        { ok: true, data: { signedUrl: signed.signedUrl } },
+        {
+          ok: true,
+          data: {
+            signedUrl: `/api/projects/files/${parsedId.data}/download?kind=${kind}`,
+          },
+        },
         { status: 200, headers: { "Cache-Control": "private, no-store" } }
       );
     }
 
-    return NextResponse.redirect(signed.signedUrl, {
-      status: 307,
-      headers: { "Cache-Control": "private, no-store" },
+    const blob = await getStoredObject({
+      bucket: bucket as StorageBucketName,
+      key: storagePath,
+    });
+
+    if (!blob) {
+      return NextResponse.json(
+        { ok: false, error: { code: "NOT_FOUND", message: "Stored file object not found." } },
+        { status: 404 }
+      );
+    }
+
+    if (kind === "deliverable" && actor.role === "customer") {
+      await execRun(`UPDATE deliverables SET download_count = download_count + 1 WHERE id = ?1`, [
+        parsedId.data,
+      ]);
+    }
+
+    const safeName = originalFilename.replace(/["\r\n]/g, "") || "download";
+
+    return new NextResponse(blob.stream, {
+      status: 200,
+      headers: {
+        "Content-Type": mimeType || blob.contentType,
+        "Content-Length": String(blob.sizeBytes),
+        "Content-Disposition": `attachment; filename="${safeName}"`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
     });
   } catch (error) {
     const normalized = normalizeActionError(error);

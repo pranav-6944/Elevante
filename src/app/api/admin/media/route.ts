@@ -1,14 +1,13 @@
-import crypto from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
-import { isAdminSupabaseConfigured } from "@/config/env";
 import { requirePermission } from "@/lib/auth/guards";
+import { execRun, isD1Configured, normalizeD1Error, queryOne } from "@/lib/db/d1";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { AppError, normalizeActionError, normalizeDatabaseError } from "@/lib/utils/errors";
+import { deleteStoredObject, putStoredObject } from "@/lib/storage/blobs";
+import { AppError, normalizeActionError } from "@/lib/utils/errors";
 import type { MediaType } from "@/types/database";
 
-const MAX_PUBLIC_MEDIA_BYTES = 52_428_800; // 50 MB matching Storage bucket policy
+const MAX_PUBLIC_MEDIA_BYTES = 52_428_800; // 50 MB max when R2 is enabled
 const ALLOWED_MIME_TYPES = new Map<string, MediaType>([
   ["image/png", "image"],
   ["image/jpeg", "image"],
@@ -31,13 +30,13 @@ export async function POST(request: Request) {
   try {
     const actor = await requirePermission("media.manage");
 
-    if (!isAdminSupabaseConfigured()) {
+    if (!(await isD1Configured())) {
       return NextResponse.json(
         {
           ok: false,
           error: {
             code: "CONFIGURATION_ERROR",
-            message: "Supabase server credentials are required for media uploads.",
+            message: "Cloudflare D1 binding is required for media uploads.",
           },
         },
         { status: 503 }
@@ -89,53 +88,53 @@ export async function POST(request: Request) {
 
     const safeName = sanitizeFilename(file.name) || "upload";
     const storagePath = `cms/${crypto.randomUUID()}-${safeName}`;
-    const bytes = new Uint8Array(await file.arrayBuffer());
 
-    const admin = createAdminClient();
-    const { error: uploadError } = await admin.storage
-      .from("public-media")
-      .upload(storagePath, bytes, {
-        contentType: file.type,
-        upsert: false,
-      });
+    await putStoredObject({
+      bucket: "public-media",
+      key: storagePath,
+      file,
+    });
 
-    if (uploadError) {
-      return NextResponse.json(
-        { ok: false, error: { code: "DATABASE_ERROR", message: "Storage upload failed." } },
-        { status: 500 }
+    const assetId = crypto.randomUUID();
+    const publicUrl = `/api/media/${storagePath}`;
+    const nowIso = new Date().toISOString();
+
+    try {
+      await execRun(
+        `INSERT INTO media_assets (
+           id, bucket, storage_path, public_url, file_name, mime_type, file_size,
+           media_type, alt_text, caption, uploaded_by, created_at
+         ) VALUES (?1, 'public-media', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+        [
+          assetId,
+          storagePath,
+          publicUrl,
+          file.name,
+          file.type,
+          file.size,
+          mediaType,
+          altText || null,
+          caption || null,
+          actor.id,
+          nowIso,
+        ]
       );
+    } catch (dbError) {
+      await deleteStoredObject({ bucket: "public-media", key: storagePath });
+      throw normalizeD1Error(dbError);
     }
 
-    const { data: urlData } = admin.storage.from("public-media").getPublicUrl(storagePath);
-
-    const { data: record, error: dbError } = await admin
-      .from("media_assets")
-      .insert({
-        bucket: "public-media",
-        storage_path: storagePath,
-        public_url: urlData.publicUrl,
-        file_name: file.name,
-        mime_type: file.type,
-        file_size: file.size,
-        media_type: mediaType,
-        alt_text: altText || null,
-        caption: caption || null,
-        uploaded_by: actor.id,
-      })
-      .select("*")
-      .single();
-
-    if (dbError) {
-      await admin.storage.from("public-media").remove([storagePath]);
-      throw normalizeDatabaseError(dbError);
-    }
+    const record = await queryOne<Record<string, unknown>>(
+      `SELECT * FROM media_assets WHERE id = ?1`,
+      [assetId]
+    );
 
     await recordAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
       action: "media_asset.uploaded",
       entityType: "media_asset",
-      entityId: record.id,
+      entityId: assetId,
       newValues: { storage_path: storagePath, mime_type: file.type, file_size: file.size },
     });
 

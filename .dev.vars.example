@@ -1,0 +1,9 @@
+# Cloudflare Workers / OpenNext Local Secrets (.dev.vars — NEVER commit real secrets)
+# Copy this file to `.dev.vars` and generate a strong random AUTH_SECRET:
+# node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+AUTH_SECRET=replace-with-at-least-32-character-random-secret
+RESEND_API_KEY=
+RESEND_FROM_EMAIL="ELEVANTE <noreply@yourdomain.com>"
+CONTACT_NOTIFICATION_EMAIL=pranavlamkhade21@gmail.com
+

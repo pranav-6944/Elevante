@@ -25,7 +25,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         {children}
         <p className="text-muted-foreground mt-6 inline-flex items-center gap-1.5 text-xs">
           <ShieldCheck className="text-brand-green size-3.5" aria-hidden="true" />
-          <span>Secured with Supabase Auth &amp; Server-Side Session Verification</span>
+          <span>Secured with Signed Sessions &amp; Server-Side Verification</span>
         </p>
       </main>
     </div>

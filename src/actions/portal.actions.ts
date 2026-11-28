@@ -2,10 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { isSupabaseConfigured } from "@/config/env";
 import { requireAuth } from "@/lib/auth/guards";
-import { createClient } from "@/lib/supabase/server";
-import { fail, normalizeActionError, normalizeDatabaseError, ok } from "@/lib/utils/errors";
+import { execRun, isD1Configured, normalizeD1Error, queryAll } from "@/lib/db/d1";
+import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import type { ActionResult } from "@/types";
 
 const uuidSchema = z.string().uuid("Invalid notification identifier.");
@@ -15,8 +14,8 @@ export async function markNotificationReadAction(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requireAuth();
-    if (!isSupabaseConfigured()) {
-      return fail("CONFIGURATION_ERROR", "Supabase environment is not configured.");
+    if (!(await isD1Configured())) {
+      return fail("CONFIGURATION_ERROR", "Cloudflare D1 database is not configured.");
     }
 
     const parsed = uuidSchema.safeParse(notificationId);
@@ -24,15 +23,13 @@ export async function markNotificationReadAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("notifications")
-      .update({ is_read: true, read_at: new Date().toISOString() })
-      .eq("id", parsed.data)
-      .eq("user_id", actor.id);
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(
+        `UPDATE notifications SET is_read = 1, read_at = ?1 WHERE id = ?2 AND user_id = ?3`,
+        [new Date().toISOString(), parsed.data, actor.id]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     revalidatePath("/dashboard");
@@ -46,25 +43,30 @@ export async function markNotificationReadAction(
 export async function markAllNotificationsReadAction(): Promise<ActionResult<{ count: number }>> {
   try {
     const actor = await requireAuth();
-    if (!isSupabaseConfigured()) {
-      return fail("CONFIGURATION_ERROR", "Supabase environment is not configured.");
+    if (!(await isD1Configured())) {
+      return fail("CONFIGURATION_ERROR", "Cloudflare D1 database is not configured.");
     }
 
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("notifications")
-      .update({ is_read: true, read_at: new Date().toISOString() })
-      .eq("user_id", actor.id)
-      .eq("is_read", false)
-      .select("id");
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    let count = 0;
+    try {
+      const unread = await queryAll<{ id: string }>(
+        `SELECT id FROM notifications WHERE user_id = ?1 AND is_read = 0`,
+        [actor.id]
+      );
+      count = unread.length;
+      if (count > 0) {
+        await execRun(
+          `UPDATE notifications SET is_read = 1, read_at = ?1 WHERE user_id = ?2 AND is_read = 0`,
+          [new Date().toISOString(), actor.id]
+        );
+      }
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/notifications");
-    return ok({ count: data?.length ?? 0 });
+    return ok({ count });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }

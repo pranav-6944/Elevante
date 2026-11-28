@@ -3,14 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, ExternalLink } from "lucide-react";
-import { getPublicEnv, isSupabaseConfigured } from "@/config/env";
+import { getPublicEnv } from "@/config/env";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
-import { getPublishedPortfolioBySlug } from "@/lib/services/catalog.service";
+import { getPublishedPortfolioBySlug, isCatalogBackendReady } from "@/lib/services/catalog.service";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -25,7 +27,7 @@ export async function generateMetadata({
       title: "Project Case Study",
       description: "Individual portfolio case study on ELEVANTE.",
       path: `/portfolio/${slug}`,
-      noIndex: !isSupabaseConfigured(),
+      noIndex: !(await isCatalogBackendReady()),
     });
   }
 
@@ -38,7 +40,7 @@ export async function generateMetadata({
 
 async function PortfolioDetailBody({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const configured = isSupabaseConfigured();
+  const configured = await isCatalogBackendReady();
   const detail = await getPublishedPortfolioBySlug(slug);
 
   if (!configured) {
@@ -48,8 +50,8 @@ async function PortfolioDetailBody({ params }: { params: Promise<{ slug: string 
           Portfolio Slug: {slug}
         </p>
         <EmptyState
-          title="Connect Supabase (.env.local) to Load CMS Case Study"
-          description="Individual case study details, technology stacks, and outcomes load dynamically from Supabase PostgreSQL."
+          title="Connect Cloudflare D1 to Load CMS Case Study"
+          description="Individual case study details, technology stacks, and outcomes load dynamically from Cloudflare D1."
           action={
             <div className="flex flex-wrap justify-center gap-3">
               <Button asChild className="bg-brand-gradient text-white">

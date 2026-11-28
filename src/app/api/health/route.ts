@@ -1,19 +1,24 @@
 import { NextResponse } from "next/server";
-import { isAdminSupabaseConfigured, isSupabaseConfigured } from "@/config/env";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { isD1Configured, queryOne, resolveAuthSecret } from "@/lib/db/d1";
+import { getStorageBackendInfo } from "@/lib/storage/blobs";
 
 export async function GET() {
-  const supabaseConfigured = isSupabaseConfigured();
-  const databaseConfigured = isAdminSupabaseConfigured();
-  let databaseReachable: boolean | null = null;
+  const d1Bound = await isD1Configured();
+  const authSecretConfigured = Boolean(await resolveAuthSecret());
+  const storage = await getStorageBackendInfo();
 
-  if (databaseConfigured) {
+  let dbConnected = false;
+  let tablesReady = false;
+
+  if (d1Bound) {
     try {
-      const admin = createAdminClient();
-      const { error } = await admin.from("roles").select("id", { head: true, count: "exact" });
-      databaseReachable = !error;
+      const row = await queryOne<{ cnt: number }>(
+        `SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type = 'table' AND name = 'roles'`
+      );
+      dbConnected = true;
+      tablesReady = (row?.cnt ?? 0) > 0;
     } catch {
-      databaseReachable = false;
+      dbConnected = false;
     }
   }
 
@@ -21,11 +26,18 @@ export async function GET() {
     {
       ok: true,
       service: "elevante",
-      supabaseConfigured,
-      databaseConfigured,
-      databaseReachable,
-      timestamp: new Date().toISOString(),
+      runtime: "cloudflare-workers",
+      database: {
+        provider: "cloudflare-d1",
+        configured: d1Bound,
+        connected: dbConnected,
+        tablesReady,
+      },
+      storage,
+      auth: {
+        configured: authSecretConfigured,
+      },
     },
-    { status: 200, headers: { "Cache-Control": "no-store" } }
+    { status: 200 }
   );
 }

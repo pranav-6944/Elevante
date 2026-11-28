@@ -1,10 +1,10 @@
 import "server-only";
-import { isSupabaseConfigured } from "@/config/env";
 import type { AuthProfile } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
-import { createClient } from "@/lib/supabase/server";
+import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
+import { mapProjectRequestRow } from "@/lib/services/portal.service";
 import type { UserRole } from "@/types";
-import type { Database } from "@/types/database";
+import type { Database, FormFieldType, Json } from "@/types/database";
 
 export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 export type RoleRow = Database["public"]["Tables"]["roles"]["Row"];
@@ -51,52 +51,125 @@ export interface AdminOverviewData {
   recentAuditLogs: AuditLogRow[];
 }
 
+function mapProfileRow(row: Record<string, unknown>): ProfileRow {
+  return {
+    id: String(row.id),
+    role_id: String(row.role_id),
+    full_name: String(row.full_name),
+    email: String(row.email),
+    phone: (row.phone as string | null) ?? null,
+    company_name: (row.company_name as string | null) ?? null,
+    job_title: (row.job_title as string | null) ?? null,
+    avatar_path: (row.avatar_path as string | null) ?? null,
+    is_active: toBool(row.is_active),
+    last_seen_at: (row.last_seen_at as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapRoleRow(row: Record<string, unknown>): RoleRow {
+  return {
+    id: String(row.id),
+    slug: String(row.slug) as RoleRow["slug"],
+    name: String(row.name),
+    description: (row.description as string | null) ?? null,
+    is_system: toBool(row.is_system),
+    created_at: String(row.created_at),
+  };
+}
+
+function mapTeamMemberRow(row: Record<string, unknown>): TeamMemberRow {
+  return {
+    id: String(row.id),
+    profile_id: (row.profile_id as string | null) ?? null,
+    full_name: String(row.full_name),
+    role_title: String(row.role_title),
+    is_founder: toBool(row.is_founder),
+    bio: (row.bio as string | null) ?? null,
+    avatar_media_id: (row.avatar_media_id as string | null) ?? null,
+    social_links: parseJsonValue<Json>(row.social_links, {}),
+    display_order: Number(row.display_order ?? 0),
+    is_public: toBool(row.is_public),
+    is_active: toBool(row.is_active),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapAuditLogRow(row: Record<string, unknown>): AuditLogRow {
+  return {
+    id: String(row.id),
+    actor_id: (row.actor_id as string | null) ?? null,
+    actor_email: (row.actor_email as string | null) ?? null,
+    action: String(row.action),
+    entity_type: String(row.entity_type),
+    entity_id: (row.entity_id as string | null) ?? null,
+    old_values: row.old_values ? parseJsonValue<Json>(row.old_values, null) : null,
+    new_values: row.new_values ? parseJsonValue<Json>(row.new_values, null) : null,
+    ip_address: (row.ip_address as string | null) ?? null,
+    user_agent: (row.user_agent as string | null) ?? null,
+    created_at: String(row.created_at),
+  };
+}
+
+function mapPlatformSettingRow(row: Record<string, unknown>): PlatformSettingRow {
+  return {
+    key: String(row.key),
+    value: parseJsonValue<Json>(row.value, {}),
+    description: (row.description as string | null) ?? null,
+    is_public: toBool(row.is_public),
+    updated_by: (row.updated_by as string | null) ?? null,
+    updated_at: String(row.updated_at),
+  };
+}
+
 export async function getStaffAssigneeOptions(): Promise<
   Array<{ id: string; fullName: string; roleSlug: UserRole }>
 > {
-  if (!isSupabaseConfigured()) return [];
-  const supabase = await createClient();
-  const [{ data: profiles }, { data: roles }] = await Promise.all([
-    supabase.from("profiles").select("id, full_name, role_id, is_active").eq("is_active", true),
-    supabase.from("roles").select("id, slug"),
-  ]);
+  if (!(await isD1Configured())) return [];
 
-  const roleMap = new Map((roles ?? []).map((r) => [r.id, r.slug as UserRole]));
-  return (profiles ?? [])
-    .map((p) => ({
-      id: p.id,
-      fullName: p.full_name,
-      roleSlug: roleMap.get(p.role_id) ?? ("customer" as UserRole),
-    }))
-    .filter((u) => u.roleSlug !== "customer")
-    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const rows = await queryAll<{ id: string; full_name: string; slug: string }>(
+    `SELECT p.id, p.full_name, r.slug
+     FROM profiles p
+     JOIN roles r ON r.id = p.role_id
+     WHERE p.is_active = 1 AND r.slug != 'customer'
+     ORDER BY p.full_name ASC`
+  );
+
+  return rows.map((u) => ({
+    id: u.id,
+    fullName: u.full_name,
+    roleSlug: u.slug as UserRole,
+  }));
 }
 
 export async function getAdminProjects(actor: AuthProfile): Promise<AdminProjectListItem[]> {
-  if (!isSupabaseConfigured()) return [];
-  const supabase = await createClient();
+  if (!(await isD1Configured())) return [];
 
-  let projectQuery = supabase
-    .from("project_requests")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const isFullAdmin = isAdminRole(actor.role);
+  const rows = isFullAdmin
+    ? await queryAll<Record<string, unknown>>(
+        `SELECT * FROM project_requests ORDER BY created_at DESC`
+      )
+    : await queryAll<Record<string, unknown>>(
+        `SELECT * FROM project_requests WHERE assigned_to = ?1 ORDER BY created_at DESC`,
+        [actor.id]
+      );
 
-  if (!isAdminRole(actor.role)) {
-    projectQuery = projectQuery.eq("assigned_to", actor.id);
-  }
+  if (rows.length === 0) return [];
 
-  const { data: projects } = await projectQuery;
-  if (!projects || projects.length === 0) return [];
-
-  const [{ data: services }, { data: profiles }] = await Promise.all([
-    supabase.from("services").select("id, title"),
-    supabase.from("profiles").select("id, full_name, email"),
+  const [services, profiles] = await Promise.all([
+    queryAll<{ id: string; title: string }>(`SELECT id, title FROM services`),
+    queryAll<{ id: string; full_name: string; email: string }>(
+      `SELECT id, full_name, email FROM profiles`
+    ),
   ]);
 
-  const svcMap = new Map((services ?? []).map((s) => [s.id, s.title]));
-  const profileMap = new Map((profiles ?? []).map((p) => [p.id, p]));
+  const svcMap = new Map(services.map((s) => [s.id, s.title]));
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
 
-  return projects.map((project) => {
+  return rows.map(mapProjectRequestRow).map((project) => {
     const cust = profileMap.get(project.customer_id);
     const assignee = project.assigned_to ? profileMap.get(project.assigned_to) : undefined;
     return {
@@ -110,67 +183,66 @@ export async function getAdminProjects(actor: AuthProfile): Promise<AdminProject
 }
 
 export async function getAdminProjectDetail(actor: AuthProfile, projectId: string) {
-  if (!isSupabaseConfigured()) return null;
-  const supabase = await createClient();
+  if (!(await isD1Configured())) return null;
 
-  const { data: project } = await supabase
-    .from("project_requests")
-    .select("*")
-    .eq("id", projectId)
-    .maybeSingle();
+  const rawProject = await queryOne<Record<string, unknown>>(
+    `SELECT * FROM project_requests WHERE id = ?1`,
+    [projectId]
+  );
+  if (!rawProject) return null;
 
-  if (!project) return null;
+  const project = mapProjectRequestRow(rawProject);
   if (!isAdminRole(actor.role) && project.assigned_to !== actor.id) {
     return null;
   }
 
   const [
-    { data: service },
-    { data: customer },
-    { data: responses },
-    { data: files },
-    { data: deliverables },
-    { data: quotations },
-    { data: messages },
-    { data: statusHistory },
+    service,
+    customer,
+    rawResponses,
+    files,
+    rawDeliverables,
+    quotations,
+    rawMessages,
+    statusHistory,
     staffOptions,
   ] = await Promise.all([
-    supabase.from("services").select("id, title, slug").eq("id", project.service_id).maybeSingle(),
-    supabase
-      .from("profiles")
-      .select("id, full_name, email, phone, company_name")
-      .eq("id", project.customer_id)
-      .maybeSingle(),
-    supabase
-      .from("project_form_responses")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("display_order", { ascending: true }),
-    supabase
-      .from("project_files")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("deliverables")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("quotations")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("version", { ascending: false }),
-    supabase
-      .from("project_messages")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("project_status_history")
-      .select("*")
-      .eq("project_id", project.id)
-      .order("created_at", { ascending: false }),
+    queryOne<{ id: string; title: string; slug: string }>(
+      `SELECT id, title, slug FROM services WHERE id = ?1`,
+      [project.service_id]
+    ),
+    queryOne<{
+      id: string;
+      full_name: string;
+      email: string;
+      phone: string | null;
+      company_name: string | null;
+    }>(`SELECT id, full_name, email, phone, company_name FROM profiles WHERE id = ?1`, [
+      project.customer_id,
+    ]),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM project_form_responses WHERE project_id = ?1 ORDER BY display_order ASC`,
+      [project.id]
+    ),
+    queryAll<Database["public"]["Tables"]["project_files"]["Row"]>(
+      `SELECT * FROM project_files WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM deliverables WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
+    queryAll<QuotationRow>(`SELECT * FROM quotations WHERE project_id = ?1 ORDER BY version DESC`, [
+      project.id,
+    ]),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM project_messages WHERE project_id = ?1 ORDER BY created_at ASC`,
+      [project.id]
+    ),
+    queryAll<Database["public"]["Tables"]["project_status_history"]["Row"]>(
+      `SELECT * FROM project_status_history WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
     getStaffAssigneeOptions(),
   ]);
 
@@ -178,18 +250,53 @@ export async function getAdminProjectDetail(actor: AuthProfile, projectId: strin
     project,
     serviceTitle: service?.title ?? "Custom Service",
     customer,
-    responses: responses ?? [],
-    files: files ?? [],
-    deliverables: deliverables ?? [],
-    quotations: quotations ?? [],
-    messages: messages ?? [],
-    statusHistory: statusHistory ?? [],
+    responses: rawResponses.map((row) => ({
+      id: String(row.id),
+      project_id: String(row.project_id),
+      field_id: (row.field_id as string | null) ?? null,
+      field_key: String(row.field_key),
+      field_label: String(row.field_label),
+      field_type: String(row.field_type) as FormFieldType,
+      response_value: parseJsonValue<Json>(row.response_value, ""),
+      display_order: Number(row.display_order ?? 0),
+      created_at: String(row.created_at),
+    })),
+    files,
+    deliverables: rawDeliverables.map((row) => ({
+      id: String(row.id),
+      project_id: String(row.project_id),
+      uploaded_by: String(row.uploaded_by),
+      title: String(row.title),
+      description: (row.description as string | null) ?? null,
+      version_label: String(row.version_label ?? "v1.0"),
+      bucket: String(row.bucket),
+      storage_path: String(row.storage_path),
+      original_filename: String(row.original_filename),
+      mime_type: String(row.mime_type),
+      file_size: Number(row.file_size ?? 0),
+      is_customer_accessible: toBool(row.is_customer_accessible),
+      download_count: Number(row.download_count ?? 0),
+      created_at: String(row.created_at),
+    })),
+    quotations,
+    messages: rawMessages.map((row) => ({
+      id: String(row.id),
+      project_id: String(row.project_id),
+      sender_id: String(row.sender_id),
+      message_type: String(
+        row.message_type
+      ) as Database["public"]["Tables"]["project_messages"]["Row"]["message_type"],
+      body: String(row.body),
+      is_internal_note: toBool(row.is_internal_note),
+      created_at: String(row.created_at),
+    })),
+    statusHistory,
     staffOptions,
   };
 }
 
 export async function getAdminOverviewMetrics(actor: AuthProfile): Promise<AdminOverviewData> {
-  if (!isSupabaseConfigured()) {
+  if (!(await isD1Configured())) {
     return {
       openEnquiriesCount: 0,
       activeProjectsCount: 0,
@@ -202,52 +309,45 @@ export async function getAdminOverviewMetrics(actor: AuthProfile): Promise<Admin
     };
   }
 
-  const supabase = await createClient();
   const isFullAdmin = isAdminRole(actor.role);
-
-  const [
-    projects,
-    { data: enquiries },
-    { data: quotes },
-    { data: roles },
-    { data: profiles },
-    { data: audits },
-  ] = await Promise.all([
+  const [projects, enquiries, quotes, roles, profiles, rawAudits] = await Promise.all([
     getAdminProjects(actor),
     isFullAdmin
-      ? supabase.from("enquiries").select("*").order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] as EnquiryRow[] }),
-    supabase.from("quotations").select("id, status, total_minor, currency"),
-    supabase.from("roles").select("id, slug"),
-    isFullAdmin ? supabase.from("profiles").select("id, role_id") : Promise.resolve({ data: [] }),
+      ? queryAll<EnquiryRow>(`SELECT * FROM enquiries ORDER BY created_at DESC`)
+      : Promise.resolve([] as EnquiryRow[]),
+    queryAll<{ id: string; status: string; total_minor: number; currency: string }>(
+      `SELECT id, status, total_minor, currency FROM quotations`
+    ),
+    queryAll<{ id: string; slug: string }>(`SELECT id, slug FROM roles`),
     isFullAdmin
-      ? supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(8)
-      : Promise.resolve({ data: [] as AuditLogRow[] }),
+      ? queryAll<{ id: string; role_id: string }>(`SELECT id, role_id FROM profiles`)
+      : Promise.resolve([]),
+    isFullAdmin
+      ? queryAll<Record<string, unknown>>(
+          `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 8`
+        )
+      : Promise.resolve([]),
   ]);
 
-  const customerRoleId = (roles ?? []).find((r) => r.slug === "customer")?.id;
+  const customerRoleId = roles.find((r) => r.slug === "customer")?.id;
   const totalCustomersCount = customerRoleId
-    ? (profiles ?? []).filter((p) => p.role_id === customerRoleId).length
+    ? profiles.filter((p) => p.role_id === customerRoleId).length
     : 0;
 
-  const enquiryList = enquiries ?? [];
-  const openEnquiriesCount = enquiryList.filter(
+  const openEnquiriesCount = enquiries.filter(
     (e) => e.status === "new" || e.status === "contacted"
   ).length;
-
   const activeProjectsCount = projects.filter(
     (p) => !["completed", "cancelled"].includes(p.status)
   ).length;
-
-  const quoteList = quotes ?? [];
-  const pendingQuotesCount = quoteList.filter(
+  const pendingQuotesCount = quotes.filter(
     (q) => q.status === "sent" || q.status === "viewed"
   ).length;
 
   const pipelineMap = new Map<string, number>();
-  for (const q of quoteList) {
+  for (const q of quotes) {
     if (["sent", "viewed", "accepted"].includes(q.status)) {
-      pipelineMap.set(q.currency, (pipelineMap.get(q.currency) ?? 0) + q.total_minor);
+      pipelineMap.set(q.currency, (pipelineMap.get(q.currency) ?? 0) + Number(q.total_minor));
     }
   }
 
@@ -261,30 +361,30 @@ export async function getAdminOverviewMetrics(actor: AuthProfile): Promise<Admin
       totalMinor,
     })),
     recentProjects: projects.slice(0, 5),
-    recentEnquiries: enquiryList.slice(0, 5),
-    recentAuditLogs: audits ?? [],
+    recentEnquiries: enquiries.slice(0, 5),
+    recentAuditLogs: rawAudits.map(mapAuditLogRow),
   };
 }
 
 export async function getAdminCustomers(): Promise<AdminCustomerRecord[]> {
-  if (!isSupabaseConfigured()) return [];
-  const supabase = await createClient();
+  if (!(await isD1Configured())) return [];
 
-  const [{ data: roles }, { data: profiles }, { data: projects }] = await Promise.all([
-    supabase.from("roles").select("id, slug"),
-    supabase.from("profiles").select("*").order("created_at", { ascending: false }),
-    supabase.from("project_requests").select("customer_id"),
+  const [roles, rawProfiles, projects] = await Promise.all([
+    queryAll<{ id: string; slug: string }>(`SELECT id, slug FROM roles`),
+    queryAll<Record<string, unknown>>(`SELECT * FROM profiles ORDER BY created_at DESC`),
+    queryAll<{ customer_id: string }>(`SELECT customer_id FROM project_requests`),
   ]);
 
-  const customerRoleId = (roles ?? []).find((r) => r.slug === "customer")?.id;
+  const customerRoleId = roles.find((r) => r.slug === "customer")?.id;
   if (!customerRoleId) return [];
 
   const countMap = new Map<string, number>();
-  for (const p of projects ?? []) {
+  for (const p of projects) {
     countMap.set(p.customer_id, (countMap.get(p.customer_id) ?? 0) + 1);
   }
 
-  return (profiles ?? [])
+  return rawProfiles
+    .map(mapProfileRow)
     .filter((p) => p.role_id === customerRoleId)
     .map((p) => ({
       ...p,
@@ -296,46 +396,43 @@ export async function getAdminEnquiriesData(): Promise<{
   enquiries: EnquiryRow[];
   staffOptions: Array<{ id: string; fullName: string; roleSlug: UserRole }>;
 }> {
-  if (!isSupabaseConfigured()) return { enquiries: [], staffOptions: [] };
-  const supabase = await createClient();
+  if (!(await isD1Configured())) return { enquiries: [], staffOptions: [] };
 
-  const [{ data: enquiries }, staffOptions] = await Promise.all([
-    supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
+  const [enquiries, staffOptions] = await Promise.all([
+    queryAll<EnquiryRow>(`SELECT * FROM enquiries ORDER BY created_at DESC`),
     getStaffAssigneeOptions(),
   ]);
 
-  return {
-    enquiries: enquiries ?? [],
-    staffOptions,
-  };
+  return { enquiries, staffOptions };
 }
 
 export async function getAdminQuotationsData(): Promise<{
   quotations: AdminQuotationItemRecord[];
   projects: AdminProjectListItem[];
 }> {
-  if (!isSupabaseConfigured()) return { quotations: [], projects: [] };
-  const supabase = await createClient();
+  if (!(await isD1Configured())) return { quotations: [], projects: [] };
 
-  const [{ data: quotes }, { data: items }, { data: rawProjects }, { data: profiles }] =
-    await Promise.all([
-      supabase.from("quotations").select("*").order("created_at", { ascending: false }),
-      supabase.from("quotation_items").select("*").order("display_order", { ascending: true }),
-      supabase.from("project_requests").select("*").order("created_at", { ascending: false }),
-      supabase.from("profiles").select("id, full_name, email"),
-    ]);
+  const [quotes, items, rawProjects, profiles] = await Promise.all([
+    queryAll<QuotationRow>(`SELECT * FROM quotations ORDER BY created_at DESC`),
+    queryAll<QuotationItemRow>(`SELECT * FROM quotation_items ORDER BY display_order ASC`),
+    queryAll<Record<string, unknown>>(`SELECT * FROM project_requests ORDER BY created_at DESC`),
+    queryAll<{ id: string; full_name: string; email: string }>(
+      `SELECT id, full_name, email FROM profiles`
+    ),
+  ]);
 
-  const profileMap = new Map((profiles ?? []).map((p) => [p.id, p]));
-  const projectMap = new Map((rawProjects ?? []).map((p) => [p.id, p]));
+  const mappedProjects = rawProjects.map(mapProjectRequestRow);
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
+  const projectMap = new Map(mappedProjects.map((p) => [p.id, p]));
   const itemsByQuote = new Map<string, QuotationItemRow[]>();
 
-  for (const item of items ?? []) {
+  for (const item of items) {
     const arr = itemsByQuote.get(item.quotation_id) ?? [];
     arr.push(item);
     itemsByQuote.set(item.quotation_id, arr);
   }
 
-  const quotations: AdminQuotationItemRecord[] = (quotes ?? []).map((q) => {
+  const quotations: AdminQuotationItemRecord[] = quotes.map((q) => {
     const proj = projectMap.get(q.project_id);
     const cust = proj ? profileMap.get(proj.customer_id) : undefined;
     return {
@@ -347,7 +444,7 @@ export async function getAdminQuotationsData(): Promise<{
     };
   });
 
-  const projects: AdminProjectListItem[] = (rawProjects ?? []).map((p) => {
+  const projects: AdminProjectListItem[] = mappedProjects.map((p) => {
     const cust = profileMap.get(p.customer_id);
     return {
       ...p,
@@ -362,7 +459,7 @@ export async function getAdminQuotationsData(): Promise<{
 }
 
 export async function getAdminTeamAndRolesData() {
-  if (!isSupabaseConfigured()) {
+  if (!(await isD1Configured())) {
     return {
       teamMembers: [] as TeamMemberRow[],
       users: [] as AdminUserWithRole[],
@@ -372,23 +469,19 @@ export async function getAdminTeamAndRolesData() {
     };
   }
 
-  const supabase = await createClient();
-  const [
-    { data: teamMembers },
-    { data: profiles },
-    { data: roles },
-    { data: permissions },
-    { data: rolePermissions },
-  ] = await Promise.all([
-    supabase.from("team_members").select("*").order("display_order", { ascending: true }),
-    supabase.from("profiles").select("*").order("created_at", { ascending: false }),
-    supabase.from("roles").select("*").order("name", { ascending: true }),
-    supabase.from("permissions").select("*").order("module", { ascending: true }),
-    supabase.from("role_permissions").select("*"),
+  const [rawTeam, rawProfiles, rawRoles, permissions, rolePermissions] = await Promise.all([
+    queryAll<Record<string, unknown>>(`SELECT * FROM team_members ORDER BY display_order ASC`),
+    queryAll<Record<string, unknown>>(`SELECT * FROM profiles ORDER BY created_at DESC`),
+    queryAll<Record<string, unknown>>(`SELECT * FROM roles ORDER BY name ASC`),
+    queryAll<PermissionRow>(`SELECT * FROM permissions ORDER BY module ASC`),
+    queryAll<{ role_id: string; permission_id: string }>(
+      `SELECT role_id, permission_id FROM role_permissions`
+    ),
   ]);
 
-  const roleMap = new Map((roles ?? []).map((r) => [r.id, r]));
-  const users: AdminUserWithRole[] = (profiles ?? []).map((p) => {
+  const roles = rawRoles.map(mapRoleRow);
+  const roleMap = new Map(roles.map((r) => [r.id, r]));
+  const users: AdminUserWithRole[] = rawProfiles.map(mapProfileRow).map((p) => {
     const role = roleMap.get(p.role_id);
     return {
       ...p,
@@ -398,16 +491,16 @@ export async function getAdminTeamAndRolesData() {
   });
 
   return {
-    teamMembers: teamMembers ?? [],
+    teamMembers: rawTeam.map(mapTeamMemberRow),
     users,
-    roles: roles ?? [],
-    permissions: permissions ?? [],
-    rolePermissions: rolePermissions ?? [],
+    roles,
+    permissions,
+    rolePermissions,
   };
 }
 
 export async function getAdminAnalyticsData() {
-  if (!isSupabaseConfigured()) {
+  if (!(await isD1Configured())) {
     return {
       projectsByStatus: [] as Array<{ status: string; count: number }>,
       enquiriesByStatus: [] as Array<{ status: string; count: number }>,
@@ -421,14 +514,16 @@ export async function getAdminAnalyticsData() {
     };
   }
 
-  const supabase = await createClient();
-  const [{ data: projects }, { data: enquiries }, { data: quotes }, { data: services }] =
-    await Promise.all([
-      supabase.from("project_requests").select("status, service_id"),
-      supabase.from("enquiries").select("status"),
-      supabase.from("quotations").select("status, total_minor, currency"),
-      supabase.from("services").select("id, title"),
-    ]);
+  const [projects, enquiries, quotes, services] = await Promise.all([
+    queryAll<{ status: string; service_id: string }>(
+      `SELECT status, service_id FROM project_requests`
+    ),
+    queryAll<{ status: string }>(`SELECT status FROM enquiries`),
+    queryAll<{ status: string; total_minor: number; currency: string }>(
+      `SELECT status, total_minor, currency FROM quotations`
+    ),
+    queryAll<{ id: string; title: string }>(`SELECT id, title FROM services`),
+  ]);
 
   const countBy = <T extends string>(items: T[]) => {
     const map = new Map<string, number>();
@@ -436,26 +531,26 @@ export async function getAdminAnalyticsData() {
     return Array.from(map.entries()).map(([status, count]) => ({ status, count }));
   };
 
-  const svcMap = new Map((services ?? []).map((s) => [s.id, s.title]));
+  const svcMap = new Map(services.map((s) => [s.id, s.title]));
   const svcCounts = new Map<string, number>();
-  for (const p of projects ?? []) {
+  for (const p of projects) {
     const title = svcMap.get(p.service_id) ?? "Other";
     svcCounts.set(title, (svcCounts.get(title) ?? 0) + 1);
   }
 
   const currencyMap = new Map<string, { quotedMinor: number; acceptedMinor: number }>();
-  for (const q of quotes ?? []) {
+  for (const q of quotes) {
     if (q.status === "draft") continue;
     const entry = currencyMap.get(q.currency) ?? { quotedMinor: 0, acceptedMinor: 0 };
-    entry.quotedMinor += q.total_minor;
-    if (q.status === "accepted") entry.acceptedMinor += q.total_minor;
+    entry.quotedMinor += Number(q.total_minor);
+    if (q.status === "accepted") entry.acceptedMinor += Number(q.total_minor);
     currencyMap.set(q.currency, entry);
   }
 
   return {
-    projectsByStatus: countBy((projects ?? []).map((p) => p.status)),
-    enquiriesByStatus: countBy((enquiries ?? []).map((e) => e.status)),
-    quotationsByStatus: countBy((quotes ?? []).map((q) => q.status)),
+    projectsByStatus: countBy(projects.map((p) => p.status)),
+    enquiriesByStatus: countBy(enquiries.map((e) => e.status)),
+    quotationsByStatus: countBy(quotes.map((q) => q.status)),
     totalsByCurrency: Array.from(currencyMap.entries()).map(([currency, v]) => ({
       currency,
       ...v,
@@ -467,22 +562,18 @@ export async function getAdminAnalyticsData() {
 }
 
 export async function getAdminAuditLogs(limit = 100): Promise<AuditLogRow[]> {
-  if (!isSupabaseConfigured()) return [];
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("audit_logs")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?1`,
+    [limit]
+  );
+  return rows.map(mapAuditLogRow);
 }
 
 export async function getAdminPlatformSettings(): Promise<PlatformSettingRow[]> {
-  if (!isSupabaseConfigured()) return [];
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("platform_settings")
-    .select("*")
-    .order("key", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM platform_settings ORDER BY key ASC`
+  );
+  return rows.map(mapPlatformSettingRow);
 }

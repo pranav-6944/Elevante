@@ -318,7 +318,7 @@ export function ServiceEditor({
                 id="svc-tech"
                 value={techStackText}
                 onChange={(e) => setTechStackText(e.target.value)}
-                placeholder="Next.js, TypeScript, Supabase, Tailwind CSS"
+                placeholder="Next.js, TypeScript, Cloudflare D1, Tailwind CSS"
               />
             </div>
             <div className="space-y-2">

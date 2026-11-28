@@ -127,7 +127,7 @@ export const TECHNOLOGY_STACK = [
   "React & TypeScript",
   "Tailwind CSS & shadcn/ui",
   "Three.js & Motion",
-  "Supabase PostgreSQL",
+  "Cloudflare Workers & D1",
   "Zod Validation",
   "Python & Data Pipelines",
   "Resend Email Delivery",
@@ -258,11 +258,11 @@ export const PRIVACY_SECTIONS = [
   },
   {
     title: "3. Data Isolation & File Protection",
-    body: "Client accounts, project briefs, messages, and deliverables are protected through server-side authorization checks and database Row Level Security policies. Private project files are stored separately from public website media and served only via authorized short-lived links.",
+    body: "Client accounts, project briefs, messages, and deliverables are protected through server-side role-based authorization checks and signed session verification. Private project files are stored separately from public website media and served only after authenticated project ownership checks.",
   },
   {
     title: "4. Third-Party Infrastructure",
-    body: "ELEVANTE operates on managed cloud infrastructure including Vercel (application hosting), Supabase (PostgreSQL database, authentication, and file storage), and Resend (transactional email delivery). We do not sell customer data to third parties.",
+    body: "ELEVANTE operates on managed edge cloud infrastructure including Cloudflare Workers (application hosting), Cloudflare D1 & R2 (database and file storage), and Resend (transactional email delivery). We do not sell customer data to third parties.",
   },
   {
     title: "5. Retention & Contact",

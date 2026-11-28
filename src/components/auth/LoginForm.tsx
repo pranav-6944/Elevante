@@ -18,7 +18,7 @@ const URL_ERROR_MESSAGES: Record<string, string> = {
   auth_callback_failed: "Your authentication session could not be verified. Please sign in again.",
   verification_failed: "This verification or recovery link has expired or is invalid.",
   invalid_auth_link: "Invalid authentication link.",
-  supabase_not_configured: "Authentication requires Supabase keys in .env.local.",
+  database_not_configured: "Authentication requires Cloudflare D1 binding configuration.",
 };
 
 export function LoginForm() {

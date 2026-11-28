@@ -24,28 +24,30 @@ function walkFiles(dir: string, extensions: readonly string[]): string[] {
   return results;
 }
 
-test("environment config keys match .env.example and .gitignore protects secrets", () => {
+test("Cloudflare environment files, wrangler config, and .gitignore protect secrets", () => {
   const envExample = readProjectFile(".env.example");
+  const devVarsExample = readProjectFile(".dev.vars.example");
   const envTs = readProjectFile("src/config/env.ts");
+  const wranglerConfig = readProjectFile("wrangler.jsonc");
   const gitignore = readProjectFile(".gitignore");
 
-  const expectedEnvKeys = [
+  for (const key of [
     "NEXT_PUBLIC_SITE_URL",
-    "NEXT_PUBLIC_SUPABASE_URL",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-    "SUPABASE_SERVICE_ROLE_KEY",
+    "AUTH_SECRET",
     "RESEND_API_KEY",
     "RESEND_FROM_EMAIL",
     "CONTACT_NOTIFICATION_EMAIL",
-  ];
-
-  for (const key of expectedEnvKeys) {
+  ]) {
     assert.ok(envExample.includes(`${key}=`), `Missing ${key} in .env.example`);
+    assert.ok(devVarsExample.includes(`${key}=`), `Missing ${key} in .dev.vars.example`);
     assert.ok(envTs.includes(key), `Missing ${key} in src/config/env.ts`);
   }
 
+  assert.ok(wranglerConfig.includes('"d1_databases"'), "wrangler.jsonc must bind Cloudflare D1");
+  assert.ok(wranglerConfig.includes('"binding": "DB"'), "D1 binding must be DB");
   assert.match(gitignore, /^\.env\*$/m, ".gitignore must exclude .env* files");
-  assert.match(gitignore, /^!\.env\.example$/m, ".gitignore must allow !.env.example");
+  assert.match(gitignore, /^\.dev\.vars$/m, ".gitignore must exclude .dev.vars");
+  assert.match(gitignore, /^!\.dev\.vars\.example$/m, ".gitignore must keep !.dev.vars.example");
 });
 
 test("all public, auth, portal, admin, API, SEO, and boundary routes exist without duplicate root page", () => {
@@ -99,6 +101,7 @@ test("all public, auth, portal, admin, API, SEO, and boundary routes exist witho
     "src/app/api/health/route.ts",
     "src/app/api/contact/route.ts",
     "src/app/api/auth/callback/route.ts",
+    "src/app/api/media/[...key]/route.ts",
     "src/app/api/projects/route.ts",
     "src/app/api/projects/[id]/files/route.ts",
     "src/app/api/projects/files/[fileId]/download/route.ts",
@@ -116,7 +119,7 @@ test("all public, auth, portal, admin, API, SEO, and boundary routes exist witho
   }
 });
 
-test("security headers, CSP directives, and deployment documentation are configured", () => {
+test("security headers, CSP directives, and Cloudflare deployment files are configured", () => {
   const nextConfig = readProjectFile("next.config.ts");
 
   const requiredConfigTokens = [
@@ -138,11 +141,10 @@ test("security headers, CSP directives, and deployment documentation are configu
 
   for (const file of [
     "DEPLOYMENT_CHECKLIST.md",
-    "supabase/seed.sql",
-    "supabase/config.toml",
-    "supabase/migrations/202611250001_init_schema.sql",
-    "supabase/migrations/202611250002_rls_and_functions.sql",
-    "supabase/migrations/202611250003_storage_buckets.sql",
+    "open-next.config.ts",
+    "wrangler.jsonc",
+    "migrations/0001_init.sql",
+    "migrations/0002_seed.sql",
   ]) {
     assert.equal(fs.existsSync(path.join(ROOT, file)), true, `Missing deployment asset: ${file}`);
   }
@@ -151,10 +153,11 @@ test("security headers, CSP directives, and deployment documentation are configu
 test("client components stay isolated from server-only secrets and source files contain no hardcoded keys", () => {
   const sourceFiles = walkFiles(path.join(ROOT, "src"), [".ts", ".tsx"]);
   const forbiddenInClient = [
-    "createAdminClient",
-    "requireAdminSupabaseEnv",
+    "getD1Database",
+    "resolveAuthSecret",
+    "requireAuthSecret",
     "getServerEnv",
-    "SUPABASE_SERVICE_ROLE_KEY",
+    "AUTH_SECRET",
     "RESEND_API_KEY",
     "CONTACT_NOTIFICATION_EMAIL",
   ];

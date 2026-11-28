@@ -3,36 +3,42 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-const MIGRATIONS_DIR = path.resolve(process.cwd(), "supabase/migrations");
+const MIGRATIONS_DIR = path.resolve(process.cwd(), "migrations");
 
-test("SQL migrations exist, enable RLS on all public tables, and include Storage policies", () => {
-  const schemaSql = fs.readFileSync(
-    path.join(MIGRATIONS_DIR, "202611250001_init_schema.sql"),
-    "utf8"
-  );
-  const rlsSql = fs.readFileSync(
-    path.join(MIGRATIONS_DIR, "202611250002_rls_and_functions.sql"),
-    "utf8"
-  );
-  const storageSql = fs.readFileSync(
-    path.join(MIGRATIONS_DIR, "202611250003_storage_buckets.sql"),
-    "utf8"
-  );
+test("Cloudflare D1 SQLite migrations exist, define all core tables, and seed RBAC + catalog", () => {
+  const initSql = fs.readFileSync(path.join(MIGRATIONS_DIR, "0001_init.sql"), "utf8");
+  const seedSql = fs.readFileSync(path.join(MIGRATIONS_DIR, "0002_seed.sql"), "utf8");
 
-  const tableMatches = [...schemaSql.matchAll(/CREATE TABLE public\.([a-z0-9_]+)/g)].map(
+  const tableMatches = [...initSql.matchAll(/CREATE TABLE IF NOT EXISTS ([a-z0-9_]+)/g)].map(
     (m) => m[1]
   );
-  assert.ok(tableMatches.length >= 25, `Expected >=25 tables, found ${tableMatches.length}`);
 
-  for (const table of tableMatches) {
-    assert.ok(
-      rlsSql.includes(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`),
-      `Missing RLS enablement for public.${table}`
-    );
+  assert.ok(tableMatches.length >= 28, `Expected >=28 tables, found ${tableMatches.length}`);
+
+  for (const requiredTable of [
+    "roles",
+    "permissions",
+    "role_permissions",
+    "profiles",
+    "auth_credentials",
+    "auth_sessions",
+    "auth_tokens",
+    "blob_objects",
+    "blob_chunks",
+    "services",
+    "project_requests",
+    "quotations",
+    "deliverables",
+    "audit_logs",
+    "rate_limits",
+    "sequences",
+  ]) {
+    assert.ok(tableMatches.includes(requiredTable), `Missing D1 table ${requiredTable}`);
   }
 
-  assert.ok(rlsSql.includes("REVOKE ALL ON FUNCTION public.check_rate_limit"));
-  assert.ok(storageSql.includes("'public-media'"));
-  assert.ok(storageSql.includes("'project-attachments'"));
-  assert.ok(storageSql.includes("'project-deliverables'"));
+  assert.equal(initSql.includes("uuid_generate_v4"), false, "Must use SQLite-compatible DDL");
+  assert.equal(initSql.includes("public."), false, "Must not use Postgres schema prefixes");
+  assert.ok(seedSql.includes("'super_admin'"));
+  assert.ok(seedSql.includes("'customer'"));
+  assert.ok(seedSql.includes("'services.manage'"));
 });

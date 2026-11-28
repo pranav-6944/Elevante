@@ -5,6 +5,8 @@ import {
   getPublishedServices,
 } from "@/lib/services/catalog.service";
 
+export const dynamic = "force-dynamic";
+
 const STATIC_PUBLIC_ROUTES = [
   { path: "/", changeFrequency: "weekly" as const, priority: 1.0 },
   { path: "/about", changeFrequency: "monthly" as const, priority: 0.8 },

@@ -1,14 +1,11 @@
-import { cacheLife, cacheTag } from "next/cache";
-import { isSupabaseConfigured } from "@/config/env";
-import { createPublicDataClient } from "@/lib/supabase/public";
-import { createClient } from "@/lib/supabase/server";
+import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
 import { formatMoneyMinor } from "@/lib/utils/format";
 import {
   parseFieldOptions,
   parseValidationRules,
   type DynamicFieldSpec,
 } from "@/lib/validations/dynamic-form";
-import type { Database, Json } from "@/types/database";
+import type { Database, FormFieldType, Json, PricingMode } from "@/types/database";
 
 export { formatMoneyMinor };
 
@@ -52,7 +49,7 @@ export interface PublicServiceCard {
   slug: string;
   shortDescription: string;
   estimatedTimeline: string | null;
-  pricingMode: ServiceRow["pricing_mode"];
+  pricingMode: PricingMode;
   startingPriceMinor: number | null;
   currency: string;
   techStack: string[];
@@ -71,322 +68,466 @@ export interface PublicServiceDetail extends PublicServiceCard {
   faqs: FaqRow[];
 }
 
-function toStringArray(raw: Json): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is string => typeof item === "string");
+function toStringArray(raw: unknown): string[] {
+  const parsed = parseJsonValue<unknown>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((item): item is string => typeof item === "string");
 }
 
-export async function getPublishedCategories(): Promise<CategoryRow[]> {
-  "use cache";
-  cacheTag("categories");
-  cacheLife("minutes");
-
-  if (!isSupabaseConfigured()) return [];
-
-  const supabase = createPublicDataClient();
-  const { data, error } = await supabase
-    .from("service_categories")
-    .select("*")
-    .eq("is_published", true)
-    .is("deleted_at", null)
-    .order("display_order", { ascending: true });
-
-  if (error || !data) return [];
-  return data;
-}
-
-export async function getPublishedServices(): Promise<PublicServiceCard[]> {
-  "use cache";
-  cacheTag("services", "categories", "cms");
-  cacheLife("minutes");
-
-  if (!isSupabaseConfigured()) return [];
-
-  const supabase = createPublicDataClient();
-  const [{ data: services }, { data: categories }, { data: media }] = await Promise.all([
-    supabase
-      .from("services")
-      .select("*")
-      .eq("is_published", true)
-      .is("deleted_at", null)
-      .order("display_order", { ascending: true }),
-    supabase
-      .from("service_categories")
-      .select("id, name, slug")
-      .eq("is_published", true)
-      .is("deleted_at", null),
-    supabase.from("media_assets").select("id, public_url, alt_text"),
-  ]);
-
-  if (!services || !categories) return [];
-
-  const catMap = new Map(categories.map((c) => [c.id, c]));
-  const mediaMap = new Map((media ?? []).map((m) => [m.id, m]));
-
-  return services
-    .filter((svc) => catMap.has(svc.category_id))
-    .map((svc) => {
-      const cat = catMap.get(svc.category_id)!;
-      const thumb = svc.thumbnail_media_id ? mediaMap.get(svc.thumbnail_media_id) : undefined;
-      return {
-        id: svc.id,
-        categoryId: svc.category_id,
-        categoryName: cat.name,
-        categorySlug: cat.slug,
-        title: svc.title,
-        slug: svc.slug,
-        shortDescription: svc.short_description,
-        estimatedTimeline: svc.estimated_timeline,
-        pricingMode: svc.pricing_mode,
-        startingPriceMinor: svc.starting_price_minor,
-        currency: svc.currency,
-        techStack: svc.tech_stack,
-        thumbnailUrl: thumb?.public_url ?? null,
-        thumbnailAlt: thumb?.alt_text ?? svc.title,
-        isFeatured: svc.is_featured,
-      };
-    });
-}
-
-export async function getPublishedServiceBySlug(slug: string): Promise<PublicServiceDetail | null> {
-  "use cache";
-  cacheTag("services", "categories", "forms", "faqs", "cms");
-  cacheLife("minutes");
-
-  if (!isSupabaseConfigured()) return null;
-
-  const supabase = createPublicDataClient();
-  const { data: svc } = await supabase
-    .from("services")
-    .select("*")
-    .eq("slug", slug)
-    .eq("is_published", true)
-    .is("deleted_at", null)
-    .maybeSingle();
-
-  if (!svc) return null;
-
-  const [{ data: category }, { data: fields }, { data: faqs }, { data: thumb }] = await Promise.all(
-    [
-      supabase
-        .from("service_categories")
-        .select("id, name, slug")
-        .eq("id", svc.category_id)
-        .eq("is_published", true)
-        .is("deleted_at", null)
-        .maybeSingle(),
-      supabase
-        .from("service_form_fields")
-        .select("*")
-        .eq("service_id", svc.id)
-        .eq("is_active", true)
-        .order("display_order", { ascending: true }),
-      supabase
-        .from("faqs")
-        .select("*")
-        .eq("service_id", svc.id)
-        .eq("is_published", true)
-        .order("display_order", { ascending: true }),
-      svc.thumbnail_media_id
-        ? supabase
-            .from("media_assets")
-            .select("public_url, alt_text")
-            .eq("id", svc.thumbnail_media_id)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]
-  );
-
-  if (!category) return null;
-
+function mapCategoryRow(row: Record<string, unknown>): CategoryRow {
   return {
-    id: svc.id,
-    categoryId: svc.category_id,
-    categoryName: category.name,
-    categorySlug: category.slug,
-    title: svc.title,
-    slug: svc.slug,
-    shortDescription: svc.short_description,
-    fullDescription: svc.full_description,
-    deliverables: toStringArray(svc.deliverables),
-    features: toStringArray(svc.features),
-    techStack: svc.tech_stack,
-    estimatedTimeline: svc.estimated_timeline,
-    pricingMode: svc.pricing_mode,
-    startingPriceMinor: svc.starting_price_minor,
-    currency: svc.currency,
-    thumbnailUrl: thumb?.public_url ?? null,
-    thumbnailAlt: thumb?.alt_text ?? svc.title,
-    isFeatured: svc.is_featured,
-    seoTitle: svc.seo_title,
-    seoDescription: svc.seo_description,
-    fields: (fields ?? []).map((f) => ({
-      id: f.id,
-      fieldKey: f.field_key,
-      label: f.label,
-      fieldType: f.field_type,
-      placeholder: f.placeholder,
-      helpText: f.help_text,
-      options: parseFieldOptions(f.options),
-      validationRules: parseValidationRules(f.validation_rules),
-      isRequired: f.is_required,
-      displayOrder: f.display_order,
-      isActive: f.is_active,
-    })),
-    faqs: faqs ?? [],
+    id: String(row.id),
+    name: String(row.name),
+    slug: String(row.slug),
+    description: (row.description as string | null) ?? null,
+    icon_name: (row.icon_name as string | null) ?? null,
+    display_order: Number(row.display_order ?? 0),
+    is_published: toBool(row.is_published),
+    seo_title: (row.seo_title as string | null) ?? null,
+    seo_description: (row.seo_description as string | null) ?? null,
+    deleted_at: (row.deleted_at as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
   };
 }
 
+function mapServiceRow(row: Record<string, unknown>): ServiceRow {
+  return {
+    id: String(row.id),
+    category_id: String(row.category_id),
+    title: String(row.title),
+    slug: String(row.slug),
+    short_description: String(row.short_description),
+    full_description: String(row.full_description),
+    deliverables: parseJsonValue<Json>(row.deliverables, []),
+    features: parseJsonValue<Json>(row.features, []),
+    tech_stack: toStringArray(row.tech_stack),
+    estimated_timeline: (row.estimated_timeline as string | null) ?? null,
+    pricing_mode: String(row.pricing_mode) as PricingMode,
+    starting_price_minor:
+      row.starting_price_minor === null || row.starting_price_minor === undefined
+        ? null
+        : Number(row.starting_price_minor),
+    currency: String(row.currency ?? "INR"),
+    thumbnail_media_id: (row.thumbnail_media_id as string | null) ?? null,
+    display_order: Number(row.display_order ?? 0),
+    is_featured: toBool(row.is_featured),
+    is_published: toBool(row.is_published),
+    seo_title: (row.seo_title as string | null) ?? null,
+    seo_description: (row.seo_description as string | null) ?? null,
+    deleted_at: (row.deleted_at as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapFaqRow(row: Record<string, unknown>): FaqRow {
+  return {
+    id: String(row.id),
+    category: String(row.category ?? "general"),
+    service_id: (row.service_id as string | null) ?? null,
+    question: String(row.question),
+    answer: String(row.answer),
+    display_order: Number(row.display_order ?? 0),
+    is_published: toBool(row.is_published),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapSiteSectionRow(row: Record<string, unknown>): SiteSectionRow {
+  return {
+    id: String(row.id),
+    page_key: String(row.page_key),
+    section_key: String(row.section_key),
+    title: (row.title as string | null) ?? null,
+    subtitle: (row.subtitle as string | null) ?? null,
+    content: parseJsonValue<Json>(row.content, {}),
+    seo_metadata: parseJsonValue<Json>(row.seo_metadata, {}),
+    is_published: toBool(row.is_published),
+    updated_by: (row.updated_by as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapMediaAssetRow(row: Record<string, unknown>): MediaAssetRow {
+  return {
+    id: String(row.id),
+    bucket: String(row.bucket),
+    storage_path: String(row.storage_path),
+    public_url: String(row.public_url),
+    file_name: String(row.file_name),
+    mime_type: String(row.mime_type),
+    file_size: Number(row.file_size ?? 0),
+    media_type: String(row.media_type) as MediaAssetRow["media_type"],
+    alt_text: (row.alt_text as string | null) ?? null,
+    caption: (row.caption as string | null) ?? null,
+    uploaded_by: (row.uploaded_by as string | null) ?? null,
+    created_at: String(row.created_at),
+  };
+}
+
+function mapPortfolioRow(row: Record<string, unknown>): PortfolioProjectRow {
+  return {
+    id: String(row.id),
+    service_id: (row.service_id as string | null) ?? null,
+    title: String(row.title),
+    slug: String(row.slug),
+    client_name: (row.client_name as string | null) ?? null,
+    industry: (row.industry as string | null) ?? null,
+    summary: String(row.summary),
+    challenge: (row.challenge as string | null) ?? null,
+    solution: (row.solution as string | null) ?? null,
+    outcomes: parseJsonValue<Json>(row.outcomes, []),
+    tech_stack: toStringArray(row.tech_stack),
+    live_url: (row.live_url as string | null) ?? null,
+    cover_media_id: (row.cover_media_id as string | null) ?? null,
+    gallery_media_ids: toStringArray(row.gallery_media_ids),
+    display_order: Number(row.display_order ?? 0),
+    is_featured: toBool(row.is_featured),
+    is_published: toBool(row.is_published),
+    seo_title: (row.seo_title as string | null) ?? null,
+    seo_description: (row.seo_description as string | null) ?? null,
+    deleted_at: (row.deleted_at as string | null) ?? null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapTestimonialRow(row: Record<string, unknown>): TestimonialRow {
+  return {
+    id: String(row.id),
+    portfolio_project_id: (row.portfolio_project_id as string | null) ?? null,
+    author_name: String(row.author_name),
+    author_role: (row.author_role as string | null) ?? null,
+    company: (row.company as string | null) ?? null,
+    quote: String(row.quote),
+    rating: row.rating === null || row.rating === undefined ? null : Number(row.rating),
+    avatar_media_id: (row.avatar_media_id as string | null) ?? null,
+    display_order: Number(row.display_order ?? 0),
+    is_featured: toBool(row.is_featured),
+    is_published: toBool(row.is_published),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+export async function isCatalogBackendReady(): Promise<boolean> {
+  return isD1Configured();
+}
+
+export async function getPublishedCategories(): Promise<CategoryRow[]> {
+  if (!(await isD1Configured())) return [];
+
+  try {
+    const rows = await queryAll<Record<string, unknown>>(
+      `SELECT * FROM service_categories
+       WHERE is_published = 1 AND deleted_at IS NULL
+       ORDER BY display_order ASC`
+    );
+    return rows.map(mapCategoryRow);
+  } catch {
+    return [];
+  }
+}
+
+export async function getPublishedServices(): Promise<PublicServiceCard[]> {
+  if (!(await isD1Configured())) return [];
+
+  try {
+    const [rawServices, rawCategories, rawMedia] = await Promise.all([
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM services
+         WHERE is_published = 1 AND deleted_at IS NULL
+         ORDER BY display_order ASC`
+      ),
+      queryAll<{ id: string; name: string; slug: string }>(
+        `SELECT id, name, slug FROM service_categories
+         WHERE is_published = 1 AND deleted_at IS NULL`
+      ),
+      queryAll<{ id: string; public_url: string; alt_text: string | null }>(
+        `SELECT id, public_url, alt_text FROM media_assets`
+      ),
+    ]);
+
+    const catMap = new Map(rawCategories.map((c) => [c.id, c]));
+    const mediaMap = new Map(rawMedia.map((m) => [m.id, m]));
+
+    return rawServices
+      .map(mapServiceRow)
+      .filter((svc) => catMap.has(svc.category_id))
+      .map((svc) => {
+        const cat = catMap.get(svc.category_id)!;
+        const thumb = svc.thumbnail_media_id ? mediaMap.get(svc.thumbnail_media_id) : undefined;
+        return {
+          id: svc.id,
+          categoryId: svc.category_id,
+          categoryName: cat.name,
+          categorySlug: cat.slug,
+          title: svc.title,
+          slug: svc.slug,
+          shortDescription: svc.short_description,
+          estimatedTimeline: svc.estimated_timeline,
+          pricingMode: svc.pricing_mode,
+          startingPriceMinor: svc.starting_price_minor,
+          currency: svc.currency,
+          techStack: svc.tech_stack,
+          thumbnailUrl: thumb?.public_url ?? null,
+          thumbnailAlt: thumb?.alt_text ?? svc.title,
+          isFeatured: svc.is_featured,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export async function getPublishedServiceBySlug(slug: string): Promise<PublicServiceDetail | null> {
+  if (!(await isD1Configured())) return null;
+
+  try {
+    const rawSvc = await queryOne<Record<string, unknown>>(
+      `SELECT * FROM services
+       WHERE slug = ?1 AND is_published = 1 AND deleted_at IS NULL`,
+      [slug]
+    );
+    if (!rawSvc) return null;
+
+    const svc = mapServiceRow(rawSvc);
+    const [category, rawFields, rawFaqs, thumb] = await Promise.all([
+      queryOne<{ id: string; name: string; slug: string }>(
+        `SELECT id, name, slug FROM service_categories
+         WHERE id = ?1 AND is_published = 1 AND deleted_at IS NULL`,
+        [svc.category_id]
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM service_form_fields
+         WHERE service_id = ?1 AND is_active = 1
+         ORDER BY display_order ASC`,
+        [svc.id]
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM faqs
+         WHERE service_id = ?1 AND is_published = 1
+         ORDER BY display_order ASC`,
+        [svc.id]
+      ),
+      svc.thumbnail_media_id
+        ? queryOne<{ public_url: string; alt_text: string | null }>(
+            `SELECT public_url, alt_text FROM media_assets WHERE id = ?1`,
+            [svc.thumbnail_media_id]
+          )
+        : Promise.resolve(null),
+    ]);
+
+    if (!category) return null;
+
+    return {
+      id: svc.id,
+      categoryId: svc.category_id,
+      categoryName: category.name,
+      categorySlug: category.slug,
+      title: svc.title,
+      slug: svc.slug,
+      shortDescription: svc.short_description,
+      fullDescription: svc.full_description,
+      deliverables: toStringArray(svc.deliverables),
+      features: toStringArray(svc.features),
+      techStack: svc.tech_stack,
+      estimatedTimeline: svc.estimated_timeline,
+      pricingMode: svc.pricing_mode,
+      startingPriceMinor: svc.starting_price_minor,
+      currency: svc.currency,
+      thumbnailUrl: thumb?.public_url ?? null,
+      thumbnailAlt: thumb?.alt_text ?? svc.title,
+      isFeatured: svc.is_featured,
+      seoTitle: svc.seo_title,
+      seoDescription: svc.seo_description,
+      fields: rawFields.map((f) => ({
+        id: String(f.id),
+        fieldKey: String(f.field_key),
+        label: String(f.label),
+        fieldType: String(f.field_type) as FormFieldType,
+        placeholder: (f.placeholder as string | null) ?? null,
+        helpText: (f.help_text as string | null) ?? null,
+        options: parseFieldOptions(parseJsonValue<Json>(f.options, [])),
+        validationRules: parseValidationRules(parseJsonValue<Json>(f.validation_rules, {})),
+        isRequired: toBool(f.is_required),
+        displayOrder: Number(f.display_order ?? 0),
+        isActive: toBool(f.is_active),
+      })),
+      faqs: rawFaqs.map(mapFaqRow),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getPublishedFaqs(): Promise<FaqRow[]> {
-  "use cache";
-  cacheTag("faqs");
-  cacheLife("minutes");
+  if (!(await isD1Configured())) return [];
 
-  if (!isSupabaseConfigured()) return [];
-
-  const supabase = createPublicDataClient();
-  const { data } = await supabase
-    .from("faqs")
-    .select("*")
-    .eq("is_published", true)
-    .order("display_order", { ascending: true });
-
-  return data ?? [];
+  try {
+    const rows = await queryAll<Record<string, unknown>>(
+      `SELECT * FROM faqs WHERE is_published = 1 ORDER BY display_order ASC`
+    );
+    return rows.map(mapFaqRow);
+  } catch {
+    return [];
+  }
 }
 
 export async function getPublishedSiteSection(
   pageKey: string,
   sectionKey: string
 ): Promise<SiteSectionRow | null> {
-  "use cache";
-  cacheTag("cms");
-  cacheLife("minutes");
+  if (!(await isD1Configured())) return null;
 
-  if (!isSupabaseConfigured()) return null;
-
-  const supabase = createPublicDataClient();
-  const { data } = await supabase
-    .from("site_sections")
-    .select("*")
-    .eq("page_key", pageKey)
-    .eq("section_key", sectionKey)
-    .eq("is_published", true)
-    .maybeSingle();
-
-  return data ?? null;
+  try {
+    const row = await queryOne<Record<string, unknown>>(
+      `SELECT * FROM site_sections
+       WHERE page_key = ?1 AND section_key = ?2 AND is_published = 1`,
+      [pageKey, sectionKey]
+    );
+    return row ? mapSiteSectionRow(row) : null;
+  } catch {
+    return null;
+  }
 }
 
-// ---------------------------------------------------------------------------
-// Admin Readers (must be called after RBAC verification in Server Components)
-// ---------------------------------------------------------------------------
 export async function getAdminCategories(): Promise<CategoryRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("service_categories")
-    .select("*")
-    .is("deleted_at", null)
-    .order("display_order", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM service_categories WHERE deleted_at IS NULL ORDER BY display_order ASC`
+  );
+  return rows.map(mapCategoryRow);
 }
 
 export async function getAdminServices(): Promise<ServiceRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("services")
-    .select("*")
-    .is("deleted_at", null)
-    .order("display_order", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM services WHERE deleted_at IS NULL ORDER BY display_order ASC`
+  );
+  return rows.map(mapServiceRow);
 }
 
 export async function getAdminServiceById(serviceId: string): Promise<{
   service: ServiceRow;
   fields: DynamicFieldSpec[];
 } | null> {
-  const supabase = await createClient();
-  const { data: service } = await supabase
-    .from("services")
-    .select("*")
-    .eq("id", serviceId)
-    .is("deleted_at", null)
-    .maybeSingle();
+  if (!(await isD1Configured())) return null;
+  const rawSvc = await queryOne<Record<string, unknown>>(
+    `SELECT * FROM services WHERE id = ?1 AND deleted_at IS NULL`,
+    [serviceId]
+  );
+  if (!rawSvc) return null;
 
-  if (!service) return null;
-
-  const { data: fields } = await supabase
-    .from("service_form_fields")
-    .select("*")
-    .eq("service_id", serviceId)
-    .order("display_order", { ascending: true });
+  const rawFields = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM service_form_fields WHERE service_id = ?1 ORDER BY display_order ASC`,
+    [serviceId]
+  );
 
   return {
-    service,
-    fields: (fields ?? []).map((f) => ({
-      id: f.id,
-      fieldKey: f.field_key,
-      label: f.label,
-      fieldType: f.field_type,
-      placeholder: f.placeholder,
-      helpText: f.help_text,
-      options: parseFieldOptions(f.options),
-      validationRules: parseValidationRules(f.validation_rules),
-      isRequired: f.is_required,
-      displayOrder: f.display_order,
-      isActive: f.is_active,
+    service: mapServiceRow(rawSvc),
+    fields: rawFields.map((f) => ({
+      id: String(f.id),
+      fieldKey: String(f.field_key),
+      label: String(f.label),
+      fieldType: String(f.field_type) as FormFieldType,
+      placeholder: (f.placeholder as string | null) ?? null,
+      helpText: (f.help_text as string | null) ?? null,
+      options: parseFieldOptions(parseJsonValue<Json>(f.options, [])),
+      validationRules: parseValidationRules(parseJsonValue<Json>(f.validation_rules, {})),
+      isRequired: toBool(f.is_required),
+      displayOrder: Number(f.display_order ?? 0),
+      isActive: toBool(f.is_active),
     })),
   };
 }
 
 export async function getAdminFaqs(): Promise<FaqRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("faqs")
-    .select("*")
-    .order("display_order", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM faqs ORDER BY display_order ASC`
+  );
+  return rows.map(mapFaqRow);
 }
 
 export async function getAdminSiteSections(): Promise<SiteSectionRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("site_sections")
-    .select("*")
-    .order("page_key", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM site_sections ORDER BY page_key ASC`
+  );
+  return rows.map(mapSiteSectionRow);
 }
 
 export async function getAdminMediaAssets(): Promise<MediaAssetRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("media_assets")
-    .select("*")
-    .order("created_at", { ascending: false });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM media_assets ORDER BY created_at DESC`
+  );
+  return rows.map(mapMediaAssetRow);
 }
 
 export async function getPublishedPortfolioProjects(): Promise<PublicPortfolioCard[]> {
-  "use cache";
-  cacheTag("portfolio", "cms");
-  cacheLife("minutes");
+  if (!(await isD1Configured())) return [];
 
-  if (!isSupabaseConfigured()) return [];
+  try {
+    const [rawRows, rawMedia] = await Promise.all([
+      queryAll<Record<string, unknown>>(
+        `SELECT * FROM portfolio_projects
+         WHERE is_published = 1 AND deleted_at IS NULL
+         ORDER BY display_order ASC`
+      ),
+      queryAll<{ id: string; public_url: string; alt_text: string | null }>(
+        `SELECT id, public_url, alt_text FROM media_assets`
+      ),
+    ]);
 
-  const supabase = createPublicDataClient();
-  const [{ data: rows }, { data: media }] = await Promise.all([
-    supabase
-      .from("portfolio_projects")
-      .select("*")
-      .eq("is_published", true)
-      .is("deleted_at", null)
-      .order("display_order", { ascending: true }),
-    supabase.from("media_assets").select("id, public_url, alt_text"),
-  ]);
+    const mediaMap = new Map(rawMedia.map((m) => [m.id, m]));
+    return rawRows.map(mapPortfolioRow).map((row) => {
+      const cover = row.cover_media_id ? mediaMap.get(row.cover_media_id) : undefined;
+      return {
+        id: row.id,
+        title: row.title,
+        slug: row.slug,
+        clientName: row.client_name,
+        industry: row.industry,
+        summary: row.summary,
+        outcomes: toStringArray(row.outcomes),
+        techStack: row.tech_stack,
+        liveUrl: row.live_url,
+        coverImageUrl: cover?.public_url ?? null,
+        coverImageAlt: cover?.alt_text ?? row.title,
+        isFeatured: row.is_featured,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
 
-  if (!rows) return [];
-  const mediaMap = new Map((media ?? []).map((m) => [m.id, m]));
+export async function getPublishedPortfolioBySlug(
+  slug: string
+): Promise<PublicPortfolioDetail | null> {
+  if (!(await isD1Configured())) return null;
 
-  return rows.map((row) => {
-    const cover = row.cover_media_id ? mediaMap.get(row.cover_media_id) : undefined;
+  try {
+    const raw = await queryOne<Record<string, unknown>>(
+      `SELECT * FROM portfolio_projects
+       WHERE slug = ?1 AND is_published = 1 AND deleted_at IS NULL`,
+      [slug]
+    );
+    if (!raw) return null;
+
+    const row = mapPortfolioRow(raw);
+    const cover = row.cover_media_id
+      ? await queryOne<{ public_url: string; alt_text: string | null }>(
+          `SELECT public_url, alt_text FROM media_assets WHERE id = ?1`,
+          [row.cover_media_id]
+        )
+      : null;
+
     return {
       id: row.id,
       title: row.title,
@@ -394,97 +535,48 @@ export async function getPublishedPortfolioProjects(): Promise<PublicPortfolioCa
       clientName: row.client_name,
       industry: row.industry,
       summary: row.summary,
+      challenge: row.challenge,
+      solution: row.solution,
+      serviceId: row.service_id,
       outcomes: toStringArray(row.outcomes),
       techStack: row.tech_stack,
       liveUrl: row.live_url,
       coverImageUrl: cover?.public_url ?? null,
       coverImageAlt: cover?.alt_text ?? row.title,
       isFeatured: row.is_featured,
+      seoTitle: row.seo_title,
+      seoDescription: row.seo_description,
     };
-  });
-}
-
-export async function getPublishedPortfolioBySlug(
-  slug: string
-): Promise<PublicPortfolioDetail | null> {
-  "use cache";
-  cacheTag("portfolio", "cms");
-  cacheLife("minutes");
-
-  if (!isSupabaseConfigured()) return null;
-
-  const supabase = createPublicDataClient();
-  const { data: row } = await supabase
-    .from("portfolio_projects")
-    .select("*")
-    .eq("slug", slug)
-    .eq("is_published", true)
-    .is("deleted_at", null)
-    .maybeSingle();
-
-  if (!row) return null;
-
-  const { data: cover } = row.cover_media_id
-    ? await supabase
-        .from("media_assets")
-        .select("public_url, alt_text")
-        .eq("id", row.cover_media_id)
-        .maybeSingle()
-    : { data: null };
-
-  return {
-    id: row.id,
-    title: row.title,
-    slug: row.slug,
-    clientName: row.client_name,
-    industry: row.industry,
-    summary: row.summary,
-    challenge: row.challenge,
-    solution: row.solution,
-    serviceId: row.service_id,
-    outcomes: toStringArray(row.outcomes),
-    techStack: row.tech_stack,
-    liveUrl: row.live_url,
-    coverImageUrl: cover?.public_url ?? null,
-    coverImageAlt: cover?.alt_text ?? row.title,
-    isFeatured: row.is_featured,
-    seoTitle: row.seo_title,
-    seoDescription: row.seo_description,
-  };
+  } catch {
+    return null;
+  }
 }
 
 export async function getPublishedTestimonials(): Promise<TestimonialRow[]> {
-  "use cache";
-  cacheTag("testimonials");
-  cacheLife("minutes");
+  if (!(await isD1Configured())) return [];
 
-  if (!isSupabaseConfigured()) return [];
-
-  const supabase = createPublicDataClient();
-  const { data } = await supabase
-    .from("testimonials")
-    .select("*")
-    .eq("is_published", true)
-    .order("display_order", { ascending: true });
-
-  return data ?? [];
+  try {
+    const rows = await queryAll<Record<string, unknown>>(
+      `SELECT * FROM testimonials WHERE is_published = 1 ORDER BY display_order ASC`
+    );
+    return rows.map(mapTestimonialRow);
+  } catch {
+    return [];
+  }
 }
 
 export async function getAdminPortfolioProjects(): Promise<PortfolioProjectRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("portfolio_projects")
-    .select("*")
-    .is("deleted_at", null)
-    .order("display_order", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM portfolio_projects WHERE deleted_at IS NULL ORDER BY display_order ASC`
+  );
+  return rows.map(mapPortfolioRow);
 }
 
 export async function getAdminTestimonials(): Promise<TestimonialRow[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("testimonials")
-    .select("*")
-    .order("display_order", { ascending: true });
-  return data ?? [];
+  if (!(await isD1Configured())) return [];
+  const rows = await queryAll<Record<string, unknown>>(
+    `SELECT * FROM testimonials ORDER BY display_order ASC`
+  );
+  return rows.map(mapTestimonialRow);
 }

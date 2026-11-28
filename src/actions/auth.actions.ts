@@ -1,13 +1,36 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getPublicEnv, isSupabaseConfigured } from "@/config/env";
+import { getPublicEnv } from "@/config/env";
 import { requireAuth } from "@/lib/auth/guards";
 import { getDefaultHomeForRole } from "@/lib/auth/rbac";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
-import { createClient } from "@/lib/supabase/server";
-import { fail, normalizeActionError, normalizeDatabaseError, ok } from "@/lib/utils/errors";
+import {
+  createUserSession,
+  getRawSessionTokenFromCookies,
+  revokeCurrentSession,
+  revokeUserSessions,
+} from "@/lib/auth/session";
+import { generateOpaqueToken, hashPassword, sha256Hex, verifyPassword } from "@/lib/db/crypto-auth";
+import {
+  execRun,
+  getD1Database,
+  isD1Configured,
+  normalizeD1Error,
+  queryOne,
+  resolveAuthSecret,
+  toBool,
+} from "@/lib/db/d1";
+import {
+  isResendConfigured,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+} from "@/lib/email/resend";
+import { extractClientIp } from "@/lib/security/ip";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
+import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -20,22 +43,34 @@ import {
   type ResetPasswordInput,
   type UpdateProfileInput,
 } from "@/lib/validations/auth";
-import type { ActionResult } from "@/types";
+import type { ActionResult, UserRole } from "@/types";
 
-function ensureAuthConfigured(): ActionResult<never> | null {
-  if (!isSupabaseConfigured()) {
+async function ensureAuthConfigured(): Promise<ActionResult<never> | null> {
+  if (!(await isD1Configured()) || !(await resolveAuthSecret())) {
     return fail(
       "CONFIGURATION_ERROR",
-      "Authentication requires Supabase environment keys (.env.local) to be configured."
+      "Authentication requires Cloudflare D1 binding and AUTH_SECRET to be configured."
     );
   }
   return null;
 }
 
+async function resolveRequestMeta() {
+  try {
+    const hdrs = await headers();
+    return {
+      ipAddress: extractClientIp(hdrs),
+      userAgent: hdrs.get("user-agent"),
+    };
+  } catch {
+    return { ipAddress: "unknown", userAgent: null };
+  }
+}
+
 export async function registerAction(
   rawInput: RegisterInput
 ): Promise<ActionResult<{ email: string; requiresEmailVerification: boolean }>> {
-  const unconfigured = ensureAuthConfigured();
+  const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
   const parsed = registerSchema.safeParse(rawInput);
@@ -45,27 +80,98 @@ export async function registerAction(
 
   try {
     const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
-    const supabase = await createClient();
+    const emailNormalized = parsed.data.email.trim().toLowerCase();
+    const { ipAddress, userAgent } = await resolveRequestMeta();
 
-    const { data, error } = await supabase.auth.signUp({
-      email: parsed.data.email,
-      password: parsed.data.password,
-      options: {
-        emailRedirectTo: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?next=/dashboard`,
-        data: {
-          full_name: parsed.data.fullName,
-          company_name: parsed.data.companyName || null,
-        },
-      },
+    await enforceRateLimit({
+      key: `register:${ipAddress}`,
+      maxRequests: 10,
+      windowSeconds: 3600,
     });
 
-    if (error) {
-      return fail("VALIDATION_ERROR", error.message);
+    const existing = await queryOne<{ id: string }>(
+      `SELECT id FROM profiles WHERE email = ?1 LIMIT 1`,
+      [emailNormalized]
+    );
+    if (existing) {
+      return fail("CONFLICT", "An account with this email address already exists.");
     }
 
+    const customerRole = await queryOne<{ id: string }>(
+      `SELECT id FROM roles WHERE slug = 'customer' LIMIT 1`
+    );
+    if (!customerRole) {
+      return fail("DATABASE_ERROR", "System customer role is missing from D1 seed.");
+    }
+
+    const userId = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    const { hash, salt, iterations } = await hashPassword(parsed.data.password);
+    const resendActive = await isResendConfigured();
+    const emailVerifiedAt = resendActive ? null : nowIso;
+
+    const db = await getD1Database();
+    const statements: D1PreparedStatement[] = [
+      db
+        .prepare(
+          `INSERT INTO profiles (
+             id, role_id, full_name, email, company_name, is_active, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)`
+        )
+        .bind(
+          userId,
+          customerRole.id,
+          parsed.data.fullName.trim(),
+          emailNormalized,
+          parsed.data.companyName?.trim() || null,
+          nowIso
+        ),
+      db
+        .prepare(
+          `INSERT INTO auth_credentials (
+             user_id, password_hash, password_salt, iterations, email_verified_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+        )
+        .bind(userId, hash, salt, iterations, emailVerifiedAt, nowIso),
+    ];
+
+    let verifyUrl: string | null = null;
+    if (resendActive) {
+      const rawToken = generateOpaqueToken(32);
+      const tokenHash = await sha256Hex(rawToken);
+      const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
+             VALUES (?1, ?2, ?3, 'email_verification', ?4, ?5)`
+          )
+          .bind(crypto.randomUUID(), tokenHash, userId, expiresAt, nowIso)
+      );
+
+      verifyUrl = `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(rawToken)}&next=/dashboard`;
+    }
+
+    await db.batch(statements);
+
+    if (verifyUrl) {
+      await sendVerificationEmail({
+        recipientEmail: emailNormalized,
+        recipientName: parsed.data.fullName.trim(),
+        verifyUrl,
+      });
+
+      return ok({
+        email: emailNormalized,
+        requiresEmailVerification: true,
+      });
+    }
+
+    await createUserSession({ userId, ipAddress, userAgent });
     return ok({
-      email: parsed.data.email,
-      requiresEmailVerification: !data.session,
+      email: emailNormalized,
+      requiresEmailVerification: false,
     });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
@@ -76,7 +182,7 @@ export async function loginAction(
   rawInput: LoginInput,
   requestedNext?: string | null
 ): Promise<ActionResult<{ redirectTo: string }>> {
-  const unconfigured = ensureAuthConfigured();
+  const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
   const parsed = loginSchema.safeParse(rawInput);
@@ -85,39 +191,73 @@ export async function loginAction(
   }
 
   try {
-    const supabase = await createClient();
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: parsed.data.email,
-      password: parsed.data.password,
+    const emailNormalized = parsed.data.email.trim().toLowerCase();
+    const { ipAddress, userAgent } = await resolveRequestMeta();
+
+    await enforceRateLimit({
+      key: `login:${ipAddress}:${emailNormalized}`,
+      maxRequests: 15,
+      windowSeconds: 900,
     });
 
-    if (error || !data.user) {
+    const userRow = await queryOne<{
+      id: string;
+      is_active: number | boolean;
+      role_slug: string;
+      password_hash: string;
+      password_salt: string;
+      iterations: number;
+      email_verified_at: string | null;
+    }>(
+      `SELECT
+         p.id,
+         p.is_active,
+         r.slug AS role_slug,
+         c.password_hash,
+         c.password_salt,
+         c.iterations,
+         c.email_verified_at
+       FROM profiles p
+       JOIN roles r ON r.id = p.role_id
+       JOIN auth_credentials c ON c.user_id = p.id
+       WHERE p.email = ?1
+       LIMIT 1`,
+      [emailNormalized]
+    );
+
+    if (!userRow) {
       return fail("UNAUTHORIZED", "Invalid email or password.");
     }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("is_active, role_id")
-      .eq("id", data.user.id)
-      .maybeSingle();
+    const passwordValid = await verifyPassword(
+      parsed.data.password,
+      userRow.password_hash,
+      userRow.password_salt,
+      userRow.iterations
+    );
 
-    if (profile && !profile.is_active) {
-      await supabase.auth.signOut();
+    if (!passwordValid) {
+      return fail("UNAUTHORIZED", "Invalid email or password.");
+    }
+
+    if (!toBool(userRow.is_active)) {
       return fail("FORBIDDEN", "This account has been deactivated. Contact support.");
     }
 
-    let role: "customer" | "staff" | "admin" | "super_admin" = "customer";
-    if (profile?.role_id) {
-      const { data: roleRow } = await supabase
-        .from("roles")
-        .select("slug")
-        .eq("id", profile.role_id)
-        .maybeSingle();
-      if (roleRow?.slug) {
-        role = roleRow.slug;
-      }
+    if (!userRow.email_verified_at && (await isResendConfigured())) {
+      return fail(
+        "FORBIDDEN",
+        "Please verify your email address before signing in. Check your inbox or request a new link."
+      );
     }
 
+    await createUserSession({
+      userId: userRow.id,
+      ipAddress,
+      userAgent,
+    });
+
+    const role = (userRow.role_slug as UserRole) || "customer";
     const defaultHome = getDefaultHomeForRole(role);
     const safeNext = requestedNext ? sanitizeRedirectPath(requestedNext, defaultHome) : defaultHome;
     const redirectTo =
@@ -132,7 +272,7 @@ export async function loginAction(
 export async function forgotPasswordAction(
   rawInput: ForgotPasswordInput
 ): Promise<ActionResult<{ submitted: true }>> {
-  const unconfigured = ensureAuthConfigured();
+  const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
   const parsed = forgotPasswordSchema.safeParse(rawInput);
@@ -141,12 +281,38 @@ export async function forgotPasswordAction(
   }
 
   try {
-    const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
-    const supabase = await createClient();
-
-    await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-      redirectTo: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?next=/reset-password`,
+    const emailNormalized = parsed.data.email.trim().toLowerCase();
+    const { ipAddress } = await resolveRequestMeta();
+    await enforceRateLimit({
+      key: `forgot_password:${ipAddress}`,
+      maxRequests: 8,
+      windowSeconds: 900,
     });
+
+    const user = await queryOne<{ id: string; full_name: string; is_active: number | boolean }>(
+      `SELECT id, full_name, is_active FROM profiles WHERE email = ?1 LIMIT 1`,
+      [emailNormalized]
+    );
+
+    if (user && toBool(user.is_active) && (await isResendConfigured())) {
+      const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
+      const rawToken = generateOpaqueToken(32);
+      const tokenHash = await sha256Hex(rawToken);
+      const nowIso = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+
+      await execRun(
+        `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
+         VALUES (?1, ?2, ?3, 'password_reset', ?4, ?5)`,
+        [crypto.randomUUID(), tokenHash, user.id, expiresAt, nowIso]
+      );
+
+      await sendPasswordResetEmail({
+        recipientEmail: emailNormalized,
+        recipientName: user.full_name,
+        resetUrl: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(rawToken)}&next=/reset-password`,
+      });
+    }
 
     // Always return generic success to prevent account email enumeration.
     return ok({ submitted: true });
@@ -158,7 +324,7 @@ export async function forgotPasswordAction(
 export async function resetPasswordAction(
   rawInput: ResetPasswordInput
 ): Promise<ActionResult<{ updated: true }>> {
-  const unconfigured = ensureAuthConfigured();
+  const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
   const parsed = resetPasswordSchema.safeParse(rawInput);
@@ -167,25 +333,22 @@ export async function resetPasswordAction(
   }
 
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await requireAuth();
+    const { hash, salt, iterations } = await hashPassword(parsed.data.password);
+    const nowIso = new Date().toISOString();
 
-    if (!user) {
-      return fail(
-        "UNAUTHORIZED",
-        "Your recovery session has expired. Please request a new password reset link."
-      );
-    }
+    await execRun(
+      `UPDATE auth_credentials
+       SET password_hash = ?1, password_salt = ?2, iterations = ?3, updated_at = ?4
+       WHERE user_id = ?5`,
+      [hash, salt, iterations, nowIso, user.id]
+    );
 
-    const { error } = await supabase.auth.updateUser({
-      password: parsed.data.password,
+    const currentToken = await getRawSessionTokenFromCookies();
+    await revokeUserSessions({
+      userId: user.id,
+      exceptTokenHash: currentToken?.tokenHash,
     });
-
-    if (error) {
-      return fail("VALIDATION_ERROR", error.message);
-    }
 
     return ok({ updated: true });
   } catch (error) {
@@ -196,7 +359,7 @@ export async function resetPasswordAction(
 export async function resendVerificationAction(
   email: string
 ): Promise<ActionResult<{ sent: true }>> {
-  const unconfigured = ensureAuthConfigured();
+  const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
   const parsed = forgotPasswordSchema.safeParse({ email });
@@ -205,15 +368,48 @@ export async function resendVerificationAction(
   }
 
   try {
-    const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
-    const supabase = await createClient();
-    await supabase.auth.resend({
-      type: "signup",
-      email: parsed.data.email,
-      options: {
-        emailRedirectTo: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?next=/dashboard`,
-      },
+    const emailNormalized = parsed.data.email.trim().toLowerCase();
+    const { ipAddress } = await resolveRequestMeta();
+    await enforceRateLimit({
+      key: `resend_verify:${ipAddress}`,
+      maxRequests: 6,
+      windowSeconds: 900,
     });
+
+    const user = await queryOne<{
+      id: string;
+      full_name: string;
+      is_active: number | boolean;
+      email_verified_at: string | null;
+    }>(
+      `SELECT p.id, p.full_name, p.is_active, c.email_verified_at
+       FROM profiles p
+       JOIN auth_credentials c ON c.user_id = p.id
+       WHERE p.email = ?1
+       LIMIT 1`,
+      [emailNormalized]
+    );
+
+    if (user && toBool(user.is_active) && !user.email_verified_at && (await isResendConfigured())) {
+      const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
+      const rawToken = generateOpaqueToken(32);
+      const tokenHash = await sha256Hex(rawToken);
+      const nowIso = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+
+      await execRun(
+        `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
+         VALUES (?1, ?2, ?3, 'email_verification', ?4, ?5)`,
+        [crypto.randomUUID(), tokenHash, user.id, expiresAt, nowIso]
+      );
+
+      await sendVerificationEmail({
+        recipientEmail: emailNormalized,
+        recipientName: user.full_name,
+        verifyUrl: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(rawToken)}&next=/dashboard`,
+      });
+    }
+
     return ok({ sent: true });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
@@ -223,7 +419,7 @@ export async function resendVerificationAction(
 export async function updateProfileAction(
   rawInput: UpdateProfileInput
 ): Promise<ActionResult<{ updated: true }>> {
-  const unconfigured = ensureAuthConfigured();
+  const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
   const parsed = updateProfileSchema.safeParse(rawInput);
@@ -233,20 +429,24 @@ export async function updateProfileAction(
 
   try {
     const user = await requireAuth();
-    const supabase = await createClient();
+    const nowIso = new Date().toISOString();
 
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        full_name: parsed.data.fullName,
-        phone: parsed.data.phone || null,
-        company_name: parsed.data.companyName || null,
-        job_title: parsed.data.jobTitle || null,
-      })
-      .eq("id", user.id);
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(
+        `UPDATE profiles
+         SET full_name = ?1, phone = ?2, company_name = ?3, job_title = ?4, updated_at = ?5
+         WHERE id = ?6`,
+        [
+          parsed.data.fullName.trim(),
+          parsed.data.phone || null,
+          parsed.data.companyName || null,
+          parsed.data.jobTitle || null,
+          nowIso,
+          user.id,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     revalidatePath("/dashboard");
@@ -258,9 +458,6 @@ export async function updateProfileAction(
 }
 
 export async function signOutAction(): Promise<void> {
-  if (isSupabaseConfigured()) {
-    const supabase = await createClient();
-    await supabase.auth.signOut();
-  }
+  await revokeCurrentSession();
   redirect("/login");
 }

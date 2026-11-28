@@ -1,10 +1,10 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/guards";
+import { execRun, fromBool, getD1Database, normalizeD1Error, queryOne } from "@/lib/db/d1";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createClient } from "@/lib/supabase/server";
-import { fail, normalizeActionError, normalizeDatabaseError, ok } from "@/lib/utils/errors";
+import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   categoryUpsertSchema,
   serviceFormFieldUpsertSchema,
@@ -17,9 +17,7 @@ import type { ActionResult } from "@/types";
 import type { Json } from "@/types/database";
 
 function invalidateCatalogCache(slug?: string) {
-  updateTag("categories");
-  updateTag("services");
-  updateTag("forms");
+  revalidatePath("/");
   revalidatePath("/services");
   revalidatePath("/admin/categories");
   revalidatePath("/admin/services");
@@ -39,24 +37,36 @@ export async function upsertCategoryAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const payload = {
+    const nowIso = new Date().toISOString();
+    const auditPayload = {
       name: parsed.data.name,
       slug: parsed.data.slug,
-      description: parsed.data.description || null,
-      icon_name: parsed.data.iconName || null,
-      display_order: parsed.data.displayOrder,
       is_published: parsed.data.isPublished,
-      seo_title: parsed.data.seoTitle || null,
-      seo_description: parsed.data.seoDescription || null,
     };
 
     if (parsed.data.id) {
-      const { error } = await supabase
-        .from("service_categories")
-        .update(payload)
-        .eq("id", parsed.data.id);
-      if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE service_categories
+           SET name = ?1, slug = ?2, description = ?3, icon_name = ?4, display_order = ?5,
+               is_published = ?6, seo_title = ?7, seo_description = ?8, updated_at = ?9
+           WHERE id = ?10`,
+          [
+            parsed.data.name,
+            parsed.data.slug,
+            parsed.data.description || null,
+            parsed.data.iconName || null,
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isPublished),
+            parsed.data.seoTitle || null,
+            parsed.data.seoDescription || null,
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+      }
 
       await recordAuditLog({
         actorId: actor.id,
@@ -64,31 +74,48 @@ export async function upsertCategoryAction(
         action: "category.updated",
         entityType: "service_category",
         entityId: parsed.data.id,
-        newValues: payload as unknown as Json,
+        newValues: auditPayload as unknown as Json,
       });
 
       invalidateCatalogCache();
       return ok({ id: parsed.data.id });
     }
 
-    const { data, error } = await supabase
-      .from("service_categories")
-      .insert(payload)
-      .select("id")
-      .single();
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO service_categories (
+           id, name, slug, description, icon_name, display_order, is_published,
+           seo_title, seo_description, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)`,
+        [
+          id,
+          parsed.data.name,
+          parsed.data.slug,
+          parsed.data.description || null,
+          parsed.data.iconName || null,
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isPublished),
+          parsed.data.seoTitle || null,
+          parsed.data.seoDescription || null,
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
       action: "category.created",
       entityType: "service_category",
-      entityId: data.id,
-      newValues: payload as unknown as Json,
+      entityId: id,
+      newValues: auditPayload as unknown as Json,
     });
 
     invalidateCatalogCache();
-    return ok({ id: data.id });
+    return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -100,13 +127,14 @@ export async function toggleCategoryPublishAction(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("services.manage");
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("service_categories")
-      .update({ is_published: isPublished })
-      .eq("id", id);
-
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(
+        `UPDATE service_categories SET is_published = ?1, updated_at = ?2 WHERE id = ?3`,
+        [fromBool(isPublished), new Date().toISOString(), id]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
@@ -126,27 +154,27 @@ export async function toggleCategoryPublishAction(
 export async function deleteCategoryAction(id: string): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("services.manage");
-    const supabase = await createClient();
+    const countRow = await queryOne<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt FROM services WHERE category_id = ?1 AND deleted_at IS NULL`,
+      [id]
+    );
 
-    const { count } = await supabase
-      .from("services")
-      .select("id", { count: "exact", head: true })
-      .eq("category_id", id)
-      .is("deleted_at", null);
-
-    if ((count ?? 0) > 0) {
+    if ((countRow?.cnt ?? 0) > 0) {
       return fail(
         "CONFLICT",
         "Cannot delete a category that still has active services. Reassign or delete those services first."
       );
     }
 
-    const { error } = await supabase
-      .from("service_categories")
-      .update({ deleted_at: new Date().toISOString(), is_published: false })
-      .eq("id", id);
-
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const nowIso = new Date().toISOString();
+    try {
+      await execRun(
+        `UPDATE service_categories SET deleted_at = ?1, is_published = 0, updated_at = ?1 WHERE id = ?2`,
+        [nowIso, id]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
@@ -173,31 +201,47 @@ export async function upsertServiceAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const payload = {
-      category_id: parsed.data.categoryId,
-      title: parsed.data.title,
-      slug: parsed.data.slug,
-      short_description: parsed.data.shortDescription,
-      full_description: parsed.data.fullDescription,
-      deliverables: parsed.data.deliverables as unknown as Json,
-      features: parsed.data.features as unknown as Json,
-      tech_stack: parsed.data.techStack,
-      estimated_timeline: parsed.data.estimatedTimeline || null,
-      pricing_mode: parsed.data.pricingMode,
-      starting_price_minor: parsed.data.startingPriceMinor ?? null,
-      currency: parsed.data.currency,
-      thumbnail_media_id: parsed.data.thumbnailMediaId ?? null,
-      display_order: parsed.data.displayOrder,
-      is_featured: parsed.data.isFeatured,
-      is_published: parsed.data.isPublished,
-      seo_title: parsed.data.seoTitle || null,
-      seo_description: parsed.data.seoDescription || null,
-    };
+    const nowIso = new Date().toISOString();
+    const deliverablesJson = JSON.stringify(parsed.data.deliverables);
+    const featuresJson = JSON.stringify(parsed.data.features);
+    const techStackJson = JSON.stringify(parsed.data.techStack);
 
     if (parsed.data.id) {
-      const { error } = await supabase.from("services").update(payload).eq("id", parsed.data.id);
-      if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE services
+           SET category_id = ?1, title = ?2, slug = ?3, short_description = ?4, full_description = ?5,
+               deliverables = ?6, features = ?7, tech_stack = ?8, estimated_timeline = ?9,
+               pricing_mode = ?10, starting_price_minor = ?11, currency = ?12,
+               thumbnail_media_id = ?13, display_order = ?14, is_featured = ?15, is_published = ?16,
+               seo_title = ?17, seo_description = ?18, updated_at = ?19
+           WHERE id = ?20`,
+          [
+            parsed.data.categoryId,
+            parsed.data.title,
+            parsed.data.slug,
+            parsed.data.shortDescription,
+            parsed.data.fullDescription,
+            deliverablesJson,
+            featuresJson,
+            techStackJson,
+            parsed.data.estimatedTimeline || null,
+            parsed.data.pricingMode,
+            parsed.data.startingPriceMinor ?? null,
+            parsed.data.currency,
+            parsed.data.thumbnailMediaId ?? null,
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isFeatured),
+            fromBool(parsed.data.isPublished),
+            parsed.data.seoTitle || null,
+            parsed.data.seoDescription || null,
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+      }
 
       await recordAuditLog({
         actorId: actor.id,
@@ -205,32 +249,61 @@ export async function upsertServiceAction(
         action: "service.updated",
         entityType: "service",
         entityId: parsed.data.id,
-        newValues: { slug: payload.slug, is_published: payload.is_published },
+        newValues: { slug: parsed.data.slug, is_published: parsed.data.isPublished },
       });
 
-      invalidateCatalogCache(payload.slug);
+      invalidateCatalogCache(parsed.data.slug);
       revalidatePath(`/admin/services/${parsed.data.id}`);
-      return ok({ id: parsed.data.id, slug: payload.slug });
+      return ok({ id: parsed.data.id, slug: parsed.data.slug });
     }
 
-    const { data, error } = await supabase
-      .from("services")
-      .insert(payload)
-      .select("id, slug")
-      .single();
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO services (
+           id, category_id, title, slug, short_description, full_description, deliverables,
+           features, tech_stack, estimated_timeline, pricing_mode, starting_price_minor, currency,
+           thumbnail_media_id, display_order, is_featured, is_published, seo_title, seo_description,
+           created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20)`,
+        [
+          id,
+          parsed.data.categoryId,
+          parsed.data.title,
+          parsed.data.slug,
+          parsed.data.shortDescription,
+          parsed.data.fullDescription,
+          deliverablesJson,
+          featuresJson,
+          techStackJson,
+          parsed.data.estimatedTimeline || null,
+          parsed.data.pricingMode,
+          parsed.data.startingPriceMinor ?? null,
+          parsed.data.currency,
+          parsed.data.thumbnailMediaId ?? null,
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isFeatured),
+          fromBool(parsed.data.isPublished),
+          parsed.data.seoTitle || null,
+          parsed.data.seoDescription || null,
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
       action: "service.created",
       entityType: "service",
-      entityId: data.id,
-      newValues: { slug: data.slug, is_published: payload.is_published },
+      entityId: id,
+      newValues: { slug: parsed.data.slug, is_published: parsed.data.isPublished },
     });
 
-    invalidateCatalogCache(data.slug);
-    return ok({ id: data.id, slug: data.slug });
+    invalidateCatalogCache(parsed.data.slug);
+    return ok({ id, slug: parsed.data.slug });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -242,15 +315,17 @@ export async function toggleServicePublishAction(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("services.manage");
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("services")
-      .update({ is_published: isPublished })
-      .eq("id", id)
-      .select("slug")
-      .single();
-
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    let slug = "";
+    try {
+      const row = await queryOne<{ slug: string }>(
+        `UPDATE services SET is_published = ?1, updated_at = ?2 WHERE id = ?3 RETURNING slug`,
+        [fromBool(isPublished), new Date().toISOString(), id]
+      );
+      if (!row) return fail("NOT_FOUND", "Service not found.");
+      slug = row.slug;
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
@@ -260,7 +335,7 @@ export async function toggleServicePublishAction(
       entityId: id,
     });
 
-    invalidateCatalogCache(data.slug);
+    invalidateCatalogCache(slug);
     return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
@@ -270,15 +345,18 @@ export async function toggleServicePublishAction(
 export async function deleteServiceAction(id: string): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("services.manage");
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("services")
-      .update({ deleted_at: new Date().toISOString(), is_published: false })
-      .eq("id", id)
-      .select("slug")
-      .single();
-
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const nowIso = new Date().toISOString();
+    let slug = "";
+    try {
+      const row = await queryOne<{ slug: string }>(
+        `UPDATE services SET deleted_at = ?1, is_published = 0, updated_at = ?1 WHERE id = ?2 RETURNING slug`,
+        [nowIso, id]
+      );
+      if (!row) return fail("NOT_FOUND", "Service not found.");
+      slug = row.slug;
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
@@ -288,7 +366,7 @@ export async function deleteServiceAction(id: string): Promise<ActionResult<{ id
       entityId: id,
     });
 
-    invalidateCatalogCache(data.slug);
+    invalidateCatalogCache(slug);
     return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
@@ -305,27 +383,37 @@ export async function upsertServiceFormFieldAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const payload = {
-      service_id: parsed.data.serviceId,
-      field_key: parsed.data.fieldKey,
-      label: parsed.data.label,
-      field_type: parsed.data.fieldType,
-      placeholder: parsed.data.placeholder || null,
-      help_text: parsed.data.helpText || null,
-      options: parsed.data.options as unknown as Json,
-      validation_rules: parsed.data.validationRules as unknown as Json,
-      is_required: parsed.data.isRequired,
-      display_order: parsed.data.displayOrder,
-      is_active: parsed.data.isActive,
-    };
+    const nowIso = new Date().toISOString();
+    const optionsJson = JSON.stringify(parsed.data.options);
+    const rulesJson = JSON.stringify(parsed.data.validationRules);
 
     if (parsed.data.id) {
-      const { error } = await supabase
-        .from("service_form_fields")
-        .update(payload)
-        .eq("id", parsed.data.id);
-      if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE service_form_fields
+           SET service_id = ?1, field_key = ?2, label = ?3, field_type = ?4, placeholder = ?5,
+               help_text = ?6, options = ?7, validation_rules = ?8, is_required = ?9,
+               display_order = ?10, is_active = ?11, updated_at = ?12
+           WHERE id = ?13`,
+          [
+            parsed.data.serviceId,
+            parsed.data.fieldKey,
+            parsed.data.label,
+            parsed.data.fieldType,
+            parsed.data.placeholder || null,
+            parsed.data.helpText || null,
+            optionsJson,
+            rulesJson,
+            fromBool(parsed.data.isRequired),
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isActive),
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+      }
 
       await recordAuditLog({
         actorId: actor.id,
@@ -333,33 +421,53 @@ export async function upsertServiceFormFieldAction(
         action: "service_form_field.updated",
         entityType: "service_form_field",
         entityId: parsed.data.id,
-        newValues: { service_id: payload.service_id, field_key: payload.field_key },
+        newValues: { service_id: parsed.data.serviceId, field_key: parsed.data.fieldKey },
       });
 
       invalidateCatalogCache();
-      revalidatePath(`/admin/services/${payload.service_id}/form`);
+      revalidatePath(`/admin/services/${parsed.data.serviceId}/form`);
       return ok({ id: parsed.data.id });
     }
 
-    const { data, error } = await supabase
-      .from("service_form_fields")
-      .insert(payload)
-      .select("id")
-      .single();
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO service_form_fields (
+           id, service_id, field_key, label, field_type, placeholder, help_text,
+           options, validation_rules, is_required, display_order, is_active, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)`,
+        [
+          id,
+          parsed.data.serviceId,
+          parsed.data.fieldKey,
+          parsed.data.label,
+          parsed.data.fieldType,
+          parsed.data.placeholder || null,
+          parsed.data.helpText || null,
+          optionsJson,
+          rulesJson,
+          fromBool(parsed.data.isRequired),
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isActive),
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
       action: "service_form_field.created",
       entityType: "service_form_field",
-      entityId: data.id,
-      newValues: { service_id: payload.service_id, field_key: payload.field_key },
+      entityId: id,
+      newValues: { service_id: parsed.data.serviceId, field_key: parsed.data.fieldKey },
     });
 
     invalidateCatalogCache();
-    revalidatePath(`/admin/services/${payload.service_id}/form`);
-    return ok({ id: data.id });
+    revalidatePath(`/admin/services/${parsed.data.serviceId}/form`);
+    return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -371,16 +479,18 @@ export async function reorderServiceFormFieldsAction(
 ): Promise<ActionResult<{ updated: number }>> {
   try {
     const actor = await requirePermission("forms.manage");
-    const supabase = await createClient();
+    const db = await getD1Database();
+    const nowIso = new Date().toISOString();
 
-    for (let i = 0; i < orderedFieldIds.length; i += 1) {
-      const fieldId = orderedFieldIds[i];
-      const { error } = await supabase
-        .from("service_form_fields")
-        .update({ display_order: i })
-        .eq("id", fieldId)
-        .eq("service_id", serviceId);
-      if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    if (orderedFieldIds.length > 0) {
+      const statements = orderedFieldIds.map((fieldId, idx) =>
+        db
+          .prepare(
+            `UPDATE service_form_fields SET display_order = ?1, updated_at = ?2 WHERE id = ?3 AND service_id = ?4`
+          )
+          .bind(idx, nowIso, fieldId, serviceId)
+      );
+      await db.batch(statements);
     }
 
     await recordAuditLog({
@@ -406,14 +516,14 @@ export async function deleteServiceFormFieldAction(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("forms.manage");
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("service_form_fields")
-      .delete()
-      .eq("id", fieldId)
-      .eq("service_id", serviceId);
-
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(`DELETE FROM service_form_fields WHERE id = ?1 AND service_id = ?2`, [
+        fieldId,
+        serviceId,
+      ]);
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,

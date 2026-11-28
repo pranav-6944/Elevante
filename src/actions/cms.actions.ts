@@ -1,11 +1,11 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/guards";
+import { execRun, fromBool, normalizeD1Error, queryOne } from "@/lib/db/d1";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
-import { fail, normalizeActionError, normalizeDatabaseError, ok } from "@/lib/utils/errors";
+import { deleteStoredObject, type StorageBucketName } from "@/lib/storage/blobs";
+import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   faqUpsertSchema,
   siteSectionUpsertSchema,
@@ -25,19 +25,28 @@ export async function upsertFaqAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const payload = {
-      category: parsed.data.category,
-      service_id: parsed.data.serviceId ?? null,
-      question: parsed.data.question,
-      answer: parsed.data.answer,
-      display_order: parsed.data.displayOrder,
-      is_published: parsed.data.isPublished,
-    };
-
+    const nowIso = new Date().toISOString();
     if (parsed.data.id) {
-      const { error } = await supabase.from("faqs").update(payload).eq("id", parsed.data.id);
-      if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE faqs
+           SET category = ?1, service_id = ?2, question = ?3, answer = ?4,
+               display_order = ?5, is_published = ?6, updated_at = ?7
+           WHERE id = ?8`,
+          [
+            parsed.data.category,
+            parsed.data.serviceId ?? null,
+            parsed.data.question,
+            parsed.data.answer,
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isPublished),
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+      }
 
       await recordAuditLog({
         actorId: actor.id,
@@ -47,27 +56,43 @@ export async function upsertFaqAction(
         entityId: parsed.data.id,
       });
 
-      updateTag("faqs");
       revalidatePath("/faq");
       revalidatePath("/admin/content");
       return ok({ id: parsed.data.id });
     }
 
-    const { data, error } = await supabase.from("faqs").insert(payload).select("id").single();
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO faqs (
+           id, category, service_id, question, answer, display_order, is_published, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`,
+        [
+          id,
+          parsed.data.category,
+          parsed.data.serviceId ?? null,
+          parsed.data.question,
+          parsed.data.answer,
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isPublished),
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
       action: "faq.created",
       entityType: "faq",
-      entityId: data.id,
+      entityId: id,
     });
 
-    updateTag("faqs");
     revalidatePath("/faq");
     revalidatePath("/admin/content");
-    return ok({ id: data.id });
+    return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -76,10 +101,11 @@ export async function upsertFaqAction(
 export async function deleteFaqAction(id: string): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("cms.manage");
-    const supabase = await createClient();
-    const { error } = await supabase.from("faqs").delete().eq("id", id);
-
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(`DELETE FROM faqs WHERE id = ?1`, [id]);
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
@@ -89,7 +115,6 @@ export async function deleteFaqAction(id: string): Promise<ActionResult<{ id: st
       entityId: id,
     });
 
-    updateTag("faqs");
     revalidatePath("/faq");
     revalidatePath("/admin/content");
     return ok({ id });
@@ -117,40 +142,55 @@ export async function upsertSiteSectionAction(
       return fail("VALIDATION_ERROR", "Content and SEO fields must contain valid JSON.");
     }
 
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("site_sections")
-      .upsert(
-        {
-          page_key: parsed.data.pageKey,
-          section_key: parsed.data.sectionKey,
-          title: parsed.data.title || null,
-          subtitle: parsed.data.subtitle || null,
-          content,
-          seo_metadata: seoMetadata,
-          is_published: parsed.data.isPublished,
-          updated_by: actor.id,
-        },
-        { onConflict: "page_key,section_key" }
-      )
-      .select("id")
-      .single();
+    const nowIso = new Date().toISOString();
+    const newId = crypto.randomUUID();
+    let rowId = newId;
 
-    if (error) return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      const row = await queryOne<{ id: string }>(
+        `INSERT INTO site_sections (
+           id, page_key, section_key, title, subtitle, content, seo_metadata,
+           is_published, updated_by, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+         ON CONFLICT(page_key, section_key) DO UPDATE SET
+           title = excluded.title,
+           subtitle = excluded.subtitle,
+           content = excluded.content,
+           seo_metadata = excluded.seo_metadata,
+           is_published = excluded.is_published,
+           updated_by = excluded.updated_by,
+           updated_at = excluded.updated_at
+         RETURNING id`,
+        [
+          newId,
+          parsed.data.pageKey,
+          parsed.data.sectionKey,
+          parsed.data.title || null,
+          parsed.data.subtitle || null,
+          JSON.stringify(content),
+          JSON.stringify(seoMetadata),
+          fromBool(parsed.data.isPublished),
+          actor.id,
+          nowIso,
+        ]
+      );
+      if (row?.id) rowId = row.id;
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
       actorEmail: actor.email,
       action: "site_section.upserted",
       entityType: "site_section",
-      entityId: data.id,
+      entityId: rowId,
       newValues: { page_key: parsed.data.pageKey, section_key: parsed.data.sectionKey },
     });
 
-    updateTag("cms");
     revalidatePath("/");
     revalidatePath("/admin/content");
-    return ok({ id: data.id });
+    return ok({ id: rowId });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -159,31 +199,25 @@ export async function upsertSiteSectionAction(
 export async function deleteMediaAssetAction(id: string): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("media.manage");
-    const supabase = await createClient();
+    const asset = await queryOne<{ id: string; bucket: string; storage_path: string }>(
+      `SELECT id, bucket, storage_path FROM media_assets WHERE id = ?1`,
+      [id]
+    );
 
-    const { data: asset, error: fetchError } = await supabase
-      .from("media_assets")
-      .select("id, bucket, storage_path")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (fetchError) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(fetchError)) };
-    }
     if (!asset) {
       return fail("NOT_FOUND", "Media asset not found.");
     }
 
-    const admin = createAdminClient();
-    const { error: storageError } = await admin.storage
-      .from(asset.bucket)
-      .remove([asset.storage_path]);
-    if (storageError) {
-      return fail("DATABASE_ERROR", "Could not remove file from storage bucket.");
-    }
+    await deleteStoredObject({
+      bucket: asset.bucket as StorageBucketName,
+      key: asset.storage_path,
+    });
 
-    const { error: dbError } = await supabase.from("media_assets").delete().eq("id", id);
-    if (dbError) return { ok: false, error: normalizeActionError(normalizeDatabaseError(dbError)) };
+    try {
+      await execRun(`DELETE FROM media_assets WHERE id = ?1`, [id]);
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
 
     await recordAuditLog({
       actorId: actor.id,
@@ -194,7 +228,6 @@ export async function deleteMediaAssetAction(id: string): Promise<ActionResult<{
       oldValues: { storage_path: asset.storage_path },
     });
 
-    updateTag("cms");
     revalidatePath("/admin/media");
     return ok({ id });
   } catch (error) {

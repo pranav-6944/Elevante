@@ -1,10 +1,10 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/guards";
+import { execRun, fromBool, normalizeD1Error } from "@/lib/db/d1";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createClient } from "@/lib/supabase/server";
-import { normalizeActionError, normalizeDatabaseError, ok } from "@/lib/utils/errors";
+import { normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   portfolioUpsertSchema,
   testimonialUpsertSchema,
@@ -15,7 +15,6 @@ import type { ActionResult } from "@/types";
 import type { Json } from "@/types/database";
 
 function invalidatePortfolioCache(slug?: string) {
-  updateTag("portfolio");
   revalidatePath("/");
   revalidatePath("/portfolio");
   revalidatePath("/admin/portfolio");
@@ -33,35 +32,43 @@ export async function upsertPortfolioProjectAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const payload = {
-      service_id: parsed.data.serviceId || null,
-      title: parsed.data.title,
-      slug: parsed.data.slug,
-      client_name: parsed.data.clientName || null,
-      industry: parsed.data.industry || null,
-      summary: parsed.data.summary,
-      challenge: parsed.data.challenge || null,
-      solution: parsed.data.solution || null,
-      outcomes: parsed.data.outcomes as unknown as Json,
-      tech_stack: parsed.data.techStack,
-      live_url: parsed.data.liveUrl || null,
-      cover_media_id: parsed.data.coverMediaId || null,
-      display_order: parsed.data.displayOrder,
-      is_featured: parsed.data.isFeatured,
-      is_published: parsed.data.isPublished,
-      seo_title: parsed.data.seoTitle || null,
-      seo_description: parsed.data.seoDescription || null,
-    };
+    const nowIso = new Date().toISOString();
+    const outcomesJson = JSON.stringify(parsed.data.outcomes);
+    const techStackJson = JSON.stringify(parsed.data.techStack);
 
     if (parsed.data.id) {
-      const { error } = await supabase
-        .from("portfolio_projects")
-        .update(payload)
-        .eq("id", parsed.data.id);
-
-      if (error) {
-        return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE portfolio_projects
+           SET service_id = ?1, title = ?2, slug = ?3, client_name = ?4, industry = ?5,
+               summary = ?6, challenge = ?7, solution = ?8, outcomes = ?9, tech_stack = ?10,
+               live_url = ?11, cover_media_id = ?12, display_order = ?13, is_featured = ?14,
+               is_published = ?15, seo_title = ?16, seo_description = ?17, updated_at = ?18
+           WHERE id = ?19`,
+          [
+            parsed.data.serviceId || null,
+            parsed.data.title,
+            parsed.data.slug,
+            parsed.data.clientName || null,
+            parsed.data.industry || null,
+            parsed.data.summary,
+            parsed.data.challenge || null,
+            parsed.data.solution || null,
+            outcomesJson,
+            techStackJson,
+            parsed.data.liveUrl || null,
+            parsed.data.coverMediaId || null,
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isFeatured),
+            fromBool(parsed.data.isPublished),
+            parsed.data.seoTitle || null,
+            parsed.data.seoDescription || null,
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
       }
 
       await recordAuditLog({
@@ -80,14 +87,38 @@ export async function upsertPortfolioProjectAction(
       return ok({ id: parsed.data.id });
     }
 
-    const { data, error } = await supabase
-      .from("portfolio_projects")
-      .insert(payload)
-      .select("id")
-      .single();
-
-    if (error || !data) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO portfolio_projects (
+           id, service_id, title, slug, client_name, industry, summary, challenge, solution,
+           outcomes, tech_stack, live_url, cover_media_id, display_order, is_featured,
+           is_published, seo_title, seo_description, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?19)`,
+        [
+          id,
+          parsed.data.serviceId || null,
+          parsed.data.title,
+          parsed.data.slug,
+          parsed.data.clientName || null,
+          parsed.data.industry || null,
+          parsed.data.summary,
+          parsed.data.challenge || null,
+          parsed.data.solution || null,
+          outcomesJson,
+          techStackJson,
+          parsed.data.liveUrl || null,
+          parsed.data.coverMediaId || null,
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isFeatured),
+          fromBool(parsed.data.isPublished),
+          parsed.data.seoTitle || null,
+          parsed.data.seoDescription || null,
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -95,7 +126,7 @@ export async function upsertPortfolioProjectAction(
       actorEmail: actor.email,
       action: "portfolio.created",
       entityType: "portfolio_project",
-      entityId: data.id,
+      entityId: id,
       newValues: {
         slug: parsed.data.slug,
         is_published: parsed.data.isPublished,
@@ -103,7 +134,7 @@ export async function upsertPortfolioProjectAction(
     });
 
     invalidatePortfolioCache(parsed.data.slug);
-    return ok({ id: data.id });
+    return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -116,14 +147,13 @@ export async function togglePortfolioPublishAction(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("portfolio.manage");
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("portfolio_projects")
-      .update({ is_published: isPublished })
-      .eq("id", id);
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(
+        `UPDATE portfolio_projects SET is_published = ?1, updated_at = ?2 WHERE id = ?3`,
+        [fromBool(isPublished), new Date().toISOString(), id]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -147,14 +177,14 @@ export async function deletePortfolioProjectAction(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("portfolio.manage");
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("portfolio_projects")
-      .update({ deleted_at: new Date().toISOString(), is_published: false })
-      .eq("id", id);
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const nowIso = new Date().toISOString();
+    try {
+      await execRun(
+        `UPDATE portfolio_projects SET deleted_at = ?1, is_published = 0, updated_at = ?1 WHERE id = ?2`,
+        [nowIso, id]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -182,27 +212,31 @@ export async function upsertTestimonialAction(
       return { ok: false, error: normalizeActionError(parsed.error) };
     }
 
-    const supabase = await createClient();
-    const payload = {
-      portfolio_project_id: parsed.data.portfolioProjectId || null,
-      author_name: parsed.data.authorName,
-      author_role: parsed.data.authorRole || null,
-      company: parsed.data.company || null,
-      quote: parsed.data.quote,
-      rating: parsed.data.rating ?? null,
-      display_order: parsed.data.displayOrder,
-      is_featured: parsed.data.isFeatured,
-      is_published: parsed.data.isPublished,
-    };
-
+    const nowIso = new Date().toISOString();
     if (parsed.data.id) {
-      const { error } = await supabase
-        .from("testimonials")
-        .update(payload)
-        .eq("id", parsed.data.id);
-
-      if (error) {
-        return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+      try {
+        await execRun(
+          `UPDATE testimonials
+           SET portfolio_project_id = ?1, author_name = ?2, author_role = ?3, company = ?4,
+               quote = ?5, rating = ?6, display_order = ?7, is_featured = ?8, is_published = ?9,
+               updated_at = ?10
+           WHERE id = ?11`,
+          [
+            parsed.data.portfolioProjectId || null,
+            parsed.data.authorName,
+            parsed.data.authorRole || null,
+            parsed.data.company || null,
+            parsed.data.quote,
+            parsed.data.rating ?? null,
+            parsed.data.displayOrder,
+            fromBool(parsed.data.isFeatured),
+            fromBool(parsed.data.isPublished),
+            nowIso,
+            parsed.data.id,
+          ]
+        );
+      } catch (dbErr) {
+        return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
       }
 
       await recordAuditLog({
@@ -213,21 +247,35 @@ export async function upsertTestimonialAction(
         entityId: parsed.data.id,
       });
 
-      updateTag("testimonials");
       revalidatePath("/");
       revalidatePath("/admin/portfolio");
       revalidatePath("/admin/content");
       return ok({ id: parsed.data.id });
     }
 
-    const { data, error } = await supabase
-      .from("testimonials")
-      .insert(payload)
-      .select("id")
-      .single();
-
-    if (error || !data) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    const id = crypto.randomUUID();
+    try {
+      await execRun(
+        `INSERT INTO testimonials (
+           id, portfolio_project_id, author_name, author_role, company, quote, rating,
+           display_order, is_featured, is_published, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
+        [
+          id,
+          parsed.data.portfolioProjectId || null,
+          parsed.data.authorName,
+          parsed.data.authorRole || null,
+          parsed.data.company || null,
+          parsed.data.quote,
+          parsed.data.rating ?? null,
+          parsed.data.displayOrder,
+          fromBool(parsed.data.isFeatured),
+          fromBool(parsed.data.isPublished),
+          nowIso,
+        ]
+      );
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -235,14 +283,13 @@ export async function upsertTestimonialAction(
       actorEmail: actor.email,
       action: "testimonial.created",
       entityType: "testimonial",
-      entityId: data.id,
+      entityId: id,
     });
 
-    updateTag("testimonials");
     revalidatePath("/");
     revalidatePath("/admin/portfolio");
     revalidatePath("/admin/content");
-    return ok({ id: data.id });
+    return ok({ id });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }
@@ -251,11 +298,10 @@ export async function upsertTestimonialAction(
 export async function deleteTestimonialAction(id: string): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = await requirePermission("cms.manage");
-    const supabase = await createClient();
-    const { error } = await supabase.from("testimonials").delete().eq("id", id);
-
-    if (error) {
-      return { ok: false, error: normalizeActionError(normalizeDatabaseError(error)) };
+    try {
+      await execRun(`DELETE FROM testimonials WHERE id = ?1`, [id]);
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
 
     await recordAuditLog({
@@ -266,7 +312,6 @@ export async function deleteTestimonialAction(id: string): Promise<ActionResult<
       entityId: id,
     });
 
-    updateTag("testimonials");
     revalidatePath("/");
     revalidatePath("/admin/portfolio");
     revalidatePath("/admin/content");

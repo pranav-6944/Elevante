@@ -1,7 +1,7 @@
 import "server-only";
-import crypto from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { AppError, normalizeDatabaseError } from "@/lib/utils/errors";
+import { execRun, normalizeD1Error, queryOne } from "@/lib/db/d1";
+import { deleteStoredObject, putStoredObject } from "@/lib/storage/blobs";
+import { AppError } from "@/lib/utils/errors";
 import {
   buildProjectAttachmentPath,
   MAX_ATTACHMENTS_PER_REQUEST,
@@ -65,12 +65,10 @@ export function parseAndValidateAttachmentFiles(
 }
 
 export async function uploadProjectAttachments({
-  supabase,
   projectId,
   uploaderUid,
   files,
 }: {
-  supabase: SupabaseClient<Database>;
   projectId: string;
   uploaderUid: string;
   files: ValidatedAttachmentFile[];
@@ -88,38 +86,50 @@ export async function uploadProjectAttachments({
         item.safeName,
         crypto.randomUUID()
       );
-      const bytes = new Uint8Array(await item.file.arrayBuffer());
 
-      const { error: uploadError } = await supabase.storage
-        .from("project-attachments")
-        .upload(storagePath, bytes, {
-          contentType: item.file.type,
-          upsert: false,
-        });
-
-      if (uploadError) {
-        throw new AppError("DATABASE_ERROR", `Failed to store ${item.safeName}.`, 500);
-      }
+      await putStoredObject({
+        bucket: "project-attachments",
+        key: storagePath,
+        file: item.file,
+      });
 
       uploadedPaths.push(storagePath);
 
-      const { data: row, error: dbError } = await supabase
-        .from("project_files")
-        .insert({
-          project_id: projectId,
-          uploaded_by: uploaderUid,
-          bucket: "project-attachments",
-          storage_path: storagePath,
-          original_filename: item.file.name.slice(0, 200),
-          mime_type: item.file.type,
-          file_size: item.file.size,
-          purpose: "reference",
-        })
-        .select("*")
-        .single();
+      const fileId = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+      const safeOriginal = item.file.name.slice(0, 200);
 
-      if (dbError || !row) {
-        throw normalizeDatabaseError(dbError, `Failed to register file ${item.safeName}.`);
+      try {
+        await execRun(
+          `INSERT INTO project_files (
+             id, project_id, message_id, uploaded_by, bucket, storage_path,
+             original_filename, mime_type, file_size, purpose, created_at
+           ) VALUES (?1, ?2, NULL, ?3, 'project-attachments', ?4, ?5, ?6, ?7, 'reference', ?8)`,
+          [
+            fileId,
+            projectId,
+            uploaderUid,
+            storagePath,
+            safeOriginal,
+            item.file.type,
+            item.file.size,
+            nowIso,
+          ]
+        );
+      } catch (dbErr) {
+        throw normalizeD1Error(dbErr, `Failed to register file ${item.safeName}.`);
+      }
+
+      const row = await queryOne<Database["public"]["Tables"]["project_files"]["Row"]>(
+        `SELECT * FROM project_files WHERE id = ?1`,
+        [fileId]
+      );
+      if (!row) {
+        throw new AppError(
+          "DATABASE_ERROR",
+          `Failed to verify registered file ${item.safeName}.`,
+          500
+        );
       }
 
       insertedRecords.push(row);
@@ -127,17 +137,11 @@ export async function uploadProjectAttachments({
 
     return insertedRecords;
   } catch (error) {
-    if (insertedRecords.length > 0) {
-      await supabase
-        .from("project_files")
-        .delete()
-        .in(
-          "id",
-          insertedRecords.map((r) => r.id)
-        );
+    for (const rec of insertedRecords) {
+      await execRun(`DELETE FROM project_files WHERE id = ?1`, [rec.id]).catch(() => undefined);
     }
-    if (uploadedPaths.length > 0) {
-      await supabase.storage.from("project-attachments").remove(uploadedPaths);
+    for (const path of uploadedPaths) {
+      await deleteStoredObject({ bucket: "project-attachments", key: path }).catch(() => undefined);
     }
     throw error;
   }

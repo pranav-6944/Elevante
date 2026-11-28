@@ -10,13 +10,17 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test --experimental-strip-types src/**/*.test.ts",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "cf-typegen": "wrangler types cloudflare-env.d.ts --env-interface CloudflareEnv --strict-vars=false",
+    "db:migrate:local": "wrangler d1 migrations apply elevante-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply elevante-db --remote",
+    "db:seed:local": "node scripts/seed-local-d1.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",
     "@react-three/fiber": "^9.8.2",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.119.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.79.0",
@@ -34,6 +38,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.19",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
@@ -44,6 +49,7 @@
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.168.0"
   }
 }

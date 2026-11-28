@@ -1,8 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAdminSupabaseConfigured, isSupabaseConfigured } from "@/config/env";
 import { requireAuth } from "@/lib/auth/guards";
+import { isD1Configured, queryOne } from "@/lib/db/d1";
 import { extractClientIp } from "@/lib/security/ip";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -10,7 +10,6 @@ import {
   uploadProjectAttachments,
 } from "@/lib/services/attachment-upload.service";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { createClient } from "@/lib/supabase/server";
 import { AppError, normalizeActionError } from "@/lib/utils/errors";
 import { canUserAccessProject } from "@/lib/validations/projects";
 import type { Json } from "@/types/database";
@@ -21,18 +20,19 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   try {
     const actor = await requireAuth();
 
-    if (!isSupabaseConfigured()) {
+    if (!(await isD1Configured())) {
       return NextResponse.json(
         {
           ok: false,
           error: {
             code: "CONFIGURATION_ERROR",
-            message: "Supabase environment is not configured.",
+            message: "Cloudflare D1 database binding is not configured.",
           },
         },
         { status: 503 }
       );
     }
+
     const { id: rawProjectId } = await context.params;
     const parsedId = projectIdSchema.safeParse(rawProjectId);
 
@@ -43,20 +43,22 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       );
     }
 
-    if (isAdminSupabaseConfigured()) {
-      await enforceRateLimit({
-        key: `project-file-upload:${actor.id}`,
-        maxRequests: 30,
-        windowSeconds: 900,
-      });
-    }
+    await enforceRateLimit({
+      key: `project-file-upload:${actor.id}`,
+      maxRequests: 30,
+      windowSeconds: 900,
+    });
 
-    const supabase = await createClient();
-    const { data: project } = await supabase
-      .from("project_requests")
-      .select("id, customer_id, assigned_to, status, project_code")
-      .eq("id", parsedId.data)
-      .maybeSingle();
+    const project = await queryOne<{
+      id: string;
+      customer_id: string;
+      assigned_to: string | null;
+      status: string;
+      project_code: string;
+    }>(
+      `SELECT id, customer_id, assigned_to, status, project_code FROM project_requests WHERE id = ?1`,
+      [parsedId.data]
+    );
 
     if (!project) {
       return NextResponse.json(
@@ -92,28 +94,25 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
 
     const uploaded = await uploadProjectAttachments({
-      supabase,
       projectId: project.id,
       uploaderUid: actor.id,
       files: validatedFiles,
     });
 
-    if (isAdminSupabaseConfigured()) {
-      await recordAuditLog({
-        actorId: actor.id,
-        actorEmail: actor.email,
-        action: "project_file.uploaded",
-        entityType: "project_request",
-        entityId: project.id,
-        newValues: {
-          project_code: project.project_code,
-          uploaded_count: uploaded.length,
-          file_names: uploaded.map((u) => u.original_filename),
-        } as unknown as Json,
-        ipAddress: extractClientIp(request.headers),
-        userAgent: request.headers.get("user-agent"),
-      });
-    }
+    await recordAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: "project_file.uploaded",
+      entityType: "project_request",
+      entityId: project.id,
+      newValues: {
+        project_code: project.project_code,
+        uploaded_count: uploaded.length,
+        file_names: uploaded.map((u) => u.original_filename),
+      } as unknown as Json,
+      ipAddress: extractClientIp(request.headers),
+      userAgent: request.headers.get("user-agent"),
+    });
 
     revalidatePath(`/dashboard/projects/${project.id}`);
     revalidatePath("/dashboard/files");
