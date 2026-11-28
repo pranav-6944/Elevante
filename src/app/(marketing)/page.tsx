@@ -27,7 +27,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { ScrambleText } from "@/components/common/ScrambleText";
 import { AboutElevanteSection } from "@/components/marketing/AboutElevanteSection";
 import { CapabilitiesCarousel } from "@/components/marketing/CapabilitiesCarousel";
-import { FoundersSection } from "@/components/marketing/FoundersSection";
+import { AgencyStandardsSection } from "@/components/marketing/AgencyStandardsSection";
 import { HeroVisual } from "@/components/marketing/HeroVisual";
 import { HomeFaqSection } from "@/components/marketing/HomeFaqSection";
 import { Reveal } from "@/components/marketing/MotionWrapper";
@@ -138,7 +138,7 @@ export default async function HomePage() {
 
             <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed sm:text-lg">
               {heroSection?.subtitle ||
-                "ELEVANTE partners with founders and growing organizations to ship production websites, interactive 3D web experiences, full-stack applications, data automation, AI workflows, and strategic brand design."}
+                "ELEVANTE partners with businesses, startups, and growing organizations to ship production websites, interactive 3D web experiences, full-stack applications, data automation, AI workflows, and strategic brand design."}
             </p>
 
             <div className="grid grid-cols-1 gap-3 pt-1 sm:flex sm:flex-wrap sm:items-center">
@@ -308,15 +308,15 @@ export default async function HomePage() {
       {/* 7. Why Choose ELEVANTE */}
       <WhyChooseElevanteSection items={WHY_CHOOSE_ELEVANTE} />
 
-      {/* 8. Founder & Co-Founder */}
+      {/* 8. Studio Standards */}
       <section className="mx-auto max-w-6xl space-y-10 px-6 py-16 sm:py-20">
         <SectionHeader
-          eyebrow="Leadership"
-          title="Meet the Founders"
-          description="Hands-on engineering and strategic execution led directly by ELEVANTE's founders."
+          eyebrow="Studio Standards"
+          title="Engineered for Accountability &amp; Scale"
+          description="How ELEVANTE structures architecture, client transparency, verified UPI billing, and clean handoff on every engagement."
         />
         <Reveal>
-          <FoundersSection />
+          <AgencyStandardsSection />
         </Reveal>
       </section>
 

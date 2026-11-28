@@ -40,5 +40,6 @@ test("buildBreadcrumbJsonLd and buildOrganizationJsonLd produce valid Schema.org
 
   const org = buildOrganizationJsonLd("https://elevante.example.com");
   assert.equal(org["@type"], "Organization");
-  assert.equal(org.founders.length, 2);
+  assert.equal(org.email, "elevante529@gmail.com");
+  assert.equal("founders" in org, false);
 });

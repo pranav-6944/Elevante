@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
-import { BRAND } from "@/config/site";
+import { ArrowRight, ShieldCheck, Sparkles } from "lucide-react";
 import { Reveal } from "@/components/marketing/MotionWrapper";
 
 interface AboutElevanteSectionProps {
@@ -139,15 +138,6 @@ function ArchitectureStackIcon() {
   );
 }
 
-function getInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
 export function AboutElevanteSection({ title, subtitle }: AboutElevanteSectionProps) {
   const headingText = title?.trim() || DEFAULT_TITLE;
   const bodyText = subtitle?.trim() || DEFAULT_SUBTITLE;
@@ -212,7 +202,7 @@ export function AboutElevanteSection({ title, subtitle }: AboutElevanteSectionPr
                     href="/about"
                     className="group relative inline-flex items-center gap-2 pb-1.5 text-sm font-semibold text-[#17264F] transition-colors hover:text-[#245B70] focus-visible:outline-2 focus-visible:outline-offset-4"
                   >
-                    <span>Meet the founders &amp; agency philosophy</span>
+                    <span>Explore studio standards &amp; architecture</span>
                     <ArrowRight
                       className="size-4 transition-transform duration-200 group-hover:translate-x-1"
                       aria-hidden="true"
@@ -223,21 +213,10 @@ export function AboutElevanteSection({ title, subtitle }: AboutElevanteSectionPr
                     />
                   </Link>
 
-                  <div
-                    className="flex items-center -space-x-2"
-                    title={BRAND.founders.map((f) => `${f.name} (${f.role})`).join(" • ")}
-                  >
-                    {BRAND.founders.map((founder, idx) => (
-                      <span
-                        key={founder.name}
-                        className={`font-heading inline-flex size-8 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-xs ring-2 ring-white ${
-                          idx === 0 ? "bg-[#17264F]" : "bg-[#245B70]"
-                        }`}
-                      >
-                        {getInitials(founder.name)}
-                      </span>
-                    ))}
-                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#bce5d4] bg-[#eefaf4] px-3 py-1 text-[11px] font-semibold text-[#176c52]">
+                    <ShieldCheck className="size-3.5" aria-hidden="true" />
+                    <span>End-to-End Studio Delivery</span>
+                  </span>
                 </div>
               </div>
 

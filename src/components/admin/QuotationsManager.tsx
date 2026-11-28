@@ -52,7 +52,7 @@ export function QuotationsManager({
   const [estimatedDuration, setEstimatedDuration] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [terms, setTerms] = useState(
-    "Work begins after quotation acceptance. Milestones and final deliverables are shared in the ELEVANTE Client Portal."
+    "Work begins after quotation acceptance. Digital milestone settlements are accepted via verified UPI (7822099005-2@ybl); Cash on Delivery is not supported. Final deliverables are shared in the ELEVANTE Client Portal."
   );
   const [items, setItems] = useState<DraftItemRow[]>([
     { title: "Core Engineering & Delivery", description: "", quantity: 1, unitPriceMajor: "25000" },

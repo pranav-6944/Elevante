@@ -4,6 +4,7 @@ import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
 import { ContactForm } from "@/components/marketing/ContactForm";
 import { CopyEmailButton } from "@/components/marketing/CopyEmailButton";
+import { UpiPaymentCard } from "@/components/payments/UpiPaymentCard";
 
 export const metadata = buildMetadata({
   title: "Contact",
@@ -148,6 +149,9 @@ export default function ContactPage() {
             </div>
           </div>
         </div>
+
+        {/* Verified UPI Payment Showcase */}
+        <UpiPaymentCard variant="showcase" />
       </div>
     </div>
   );

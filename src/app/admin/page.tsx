@@ -92,7 +92,7 @@ const ADMIN_MODULES = [
   },
   {
     title: "Team & RBAC Roles",
-    description: "Manage founders/team showcase and RBAC role assignments.",
+    description: "Manage agency team roster and RBAC role assignments.",
     href: "/admin/team",
     icon: UsersRound,
     adminOnly: true,

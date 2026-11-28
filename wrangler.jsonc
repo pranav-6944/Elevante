@@ -41,7 +41,7 @@
   "vars": {
     "NEXT_PUBLIC_SITE_URL": "https://elevantes.com",
     "RESEND_FROM_EMAIL": "ELEVANTE <onboarding@resend.dev>",
-    "CONTACT_NOTIFICATION_EMAIL": "pranavlamkhade21@gmail.com"
+    "CONTACT_NOTIFICATION_EMAIL": "elevante529@gmail.com"
   },
   "observability": {
     "enabled": true,

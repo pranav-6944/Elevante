@@ -36,14 +36,14 @@ test("buildProjectSubmittedEmail escapes customer and project fields safely", ()
     projectCode: "ELV-2026-0001",
     projectTitle: "<script>bad</script> Website",
     serviceTitle: "Web Development",
-    customerName: "Pranav & Team",
-    customerEmail: "pranav@example.com",
+    customerName: "Alex & Team",
+    customerEmail: "alex@example.com",
   });
 
   assert.equal(email.subject, "[ELEVANTE] Project Request Received — ELV-2026-0001");
   assert.ok(!email.html.includes("<script>bad</script>"));
   assert.ok(email.html.includes("&lt;script&gt;bad&lt;/script&gt; Website"));
-  assert.ok(email.html.includes("Pranav &amp; Team"));
+  assert.ok(email.html.includes("Alex &amp; Team"));
 });
 
 test("Phase 8 workflow email templates escape user-controlled fields safely", () => {
@@ -60,12 +60,12 @@ test("Phase 8 workflow email templates escape user-controlled fields safely", ()
   const msgEmail = buildProjectMessageEmail({
     projectCode: "ELV-2026-0002",
     projectTitle: "AI Platform",
-    senderName: "Omkar <Co-Founder>",
+    senderName: "ELEVANTE <Team>",
     messageType: "clarification_request",
     body: "Line 1\n<script>x</script>",
   });
   assert.ok(!msgEmail.html.includes("<script>x</script>"));
-  assert.ok(msgEmail.html.includes("Omkar &lt;Co-Founder&gt;"));
+  assert.ok(msgEmail.html.includes("ELEVANTE &lt;Team&gt;"));
 
   const delEmail = buildDeliverableReleasedEmail({
     projectCode: "ELV-2026-0002",

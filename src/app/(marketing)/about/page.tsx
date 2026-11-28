@@ -1,17 +1,20 @@
 import Link from "next/link";
-import { ArrowRight, Target, Shield, Cpu } from "lucide-react";
+import { ArrowRight, Target, Shield, Cpu, Layers3 } from "lucide-react";
 import { BRAND } from "@/config/site";
 import { getPublicEnv } from "@/config/env";
+import { AGENCY_CONTACT, TECHNOLOGY_STACK } from "@/lib/content/public-defaults";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
-import { FoundersSection } from "@/components/marketing/FoundersSection";
+import { AgencyStandardsSection } from "@/components/marketing/AgencyStandardsSection";
 import { SectionHeader } from "@/components/marketing/SectionHeader";
+import { UpiPaymentCard } from "@/components/payments/UpiPaymentCard";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata = buildMetadata({
   title: "About Us",
   description:
-    "Learn about ELEVANTE, our engineering-first agency culture, and founders Pranav Lamkhade and Omkar Sable.",
+    "Learn about ELEVANTE, our engineering-first agency standards, architecture principles, and transparent digital delivery workflow.",
   path: "/about",
 });
 
@@ -43,12 +46,13 @@ export default function AboutPage() {
     "@type": "AboutPage",
     name: `About ${BRAND.name}`,
     url: new URL("/about", NEXT_PUBLIC_SITE_URL).toString(),
-    mainEntity: BRAND.founders.map((founder) => ({
-      "@type": "Person",
-      name: founder.name,
-      jobTitle: founder.role,
-      worksFor: { "@type": "Organization", name: BRAND.name },
-    })),
+    mainEntity: {
+      "@type": "Organization",
+      name: BRAND.name,
+      url: NEXT_PUBLIC_SITE_URL,
+      email: AGENCY_CONTACT.email,
+      description: BRAND.description,
+    },
   };
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(NEXT_PUBLIC_SITE_URL, [
     { name: "Home", path: "/" },
@@ -69,7 +73,7 @@ export default function AboutPage() {
         <SectionHeader
           eyebrow="About ELEVANTE"
           title="Built to turn complex digital ideas into reliable business platforms."
-          description="Founded by Pranav Lamkhade and co-founded by Omkar Sable, ELEVANTE bridges full-stack software engineering, data automation, AI integration, and strategic brand design."
+          description="ELEVANTE bridges full-stack software engineering, data automation, AI integration, and strategic brand design inside one accountable studio workflow."
         />
         <div className="flex flex-wrap gap-3">
           <Button asChild className="bg-brand-gradient text-white hover:opacity-95">
@@ -105,11 +109,49 @@ export default function AboutPage() {
 
       <section className="space-y-8">
         <SectionHeader
-          eyebrow="Founders"
-          title="Leadership Behind Every Delivery"
-          description="Direct accountability from initial scoping through final deliverable sign-off."
+          eyebrow="Studio Standards"
+          title="Engineered for Accountability, Security & Clear Handoff"
+          description="How ELEVANTE scopes, isolates data, settles milestones via UPI, and delivers maintainable production systems."
         />
-        <FoundersSection />
+        <AgencyStandardsSection />
+      </section>
+
+      <section className="bg-card/65 space-y-6 rounded-3xl border p-6 sm:p-8">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <div className="text-secondary flex items-center gap-2 text-xs font-semibold tracking-widest uppercase">
+              <Layers3 className="size-4" aria-hidden="true" />
+              <span>Core Technology Stack</span>
+            </div>
+            <h2 className="text-foreground text-2xl font-bold tracking-tight">
+              Built on Proven Modern Infrastructure
+            </h2>
+          </div>
+          <Button asChild variant="outline">
+            <Link href="/portfolio">View Case Studies</Link>
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          {TECHNOLOGY_STACK.map((tech) => (
+            <Badge
+              key={tech}
+              variant="outline"
+              className="bg-background text-foreground rounded-lg px-3.5 py-2 text-xs font-medium"
+            >
+              {tech}
+            </Badge>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-6">
+        <SectionHeader
+          eyebrow="Billing & Settlements"
+          title="Verified UPI Payments Only"
+          description="Transparent quotation-first engagement followed by direct digital settlement—Cash on Delivery is never required or offered."
+        />
+        <UpiPaymentCard variant="showcase" />
       </section>
     </div>
   );

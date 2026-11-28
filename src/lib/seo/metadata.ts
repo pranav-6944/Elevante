@@ -71,11 +71,6 @@ export function buildOrganizationJsonLd(siteUrl: string) {
       addressRegion: "Maharashtra",
       addressCountry: "IN",
     },
-    founders: BRAND.founders.map((founder) => ({
-      "@type": "Person",
-      name: founder.name,
-      jobTitle: founder.role,
-    })),
   };
 }
 

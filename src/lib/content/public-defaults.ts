@@ -26,12 +26,11 @@ export interface AdvantageItem {
   description: string;
 }
 
-export interface FounderProfile {
-  name: string;
-  role: string;
-  initials: string;
-  focus: string;
-  summary: string;
+export interface AgencyStandardItem {
+  pillar: string;
+  title: string;
+  description: string;
+  highlights: string[];
 }
 
 export interface FaqEntry {
@@ -42,7 +41,7 @@ export interface FaqEntry {
 }
 
 export const AGENCY_CONTACT = {
-  email: "pranavlamkhade21@gmail.com",
+  email: "elevante529@gmail.com",
   location: "Pune, Maharashtra, India",
   responseSla: "Within 1–2 business days",
 } as const;
@@ -183,22 +182,34 @@ export const WHY_CHOOSE_ELEVANTE: AdvantageItem[] = [
   },
 ];
 
-export const FOUNDERS: FounderProfile[] = [
+export const AGENCY_STANDARDS: AgencyStandardItem[] = [
   {
-    name: "Pranav Lamkhade",
-    role: "Founder",
-    initials: "PL",
-    focus: "Full-Stack Architecture, Web Engineering & Data/AI Systems",
-    summary:
-      "Leads technical architecture, full-stack web platforms, database engineering, and AI/analytics solutions at ELEVANTE with a focus on security and long-term maintainability.",
+    pillar: "Architecture & Craft",
+    title: "Unified Cross-Disciplinary Studio",
+    description:
+      "Full-stack web systems, 3D interfaces, data automation, AI engineering, and brand identity operate inside one coordinated build pipeline rather than fragmented handoffs.",
+    highlights: ["Full-Stack Web", "AI & Data Pipelines", "Brand Systems"],
   },
   {
-    name: "Omkar Sable",
-    role: "Co-Founder",
-    initials: "OS",
-    focus: "Digital Strategy, Client Delivery & Brand Experience",
-    summary:
-      "Co-leads agency operations, client discovery, visual presentation, and cross-disciplinary execution so every engagement delivers measurable business clarity.",
+    pillar: "Security & Isolation",
+    title: "Production-Grade Data Boundaries",
+    description:
+      "Every client portal enforces Zod schema validation, signed HTTP-only session verification, role-based access control, and private tenant-isolated file downloads.",
+    highlights: ["RBAC Permissions", "Private Object Storage", "Audit Logs"],
+  },
+  {
+    pillar: "Verified Settlement",
+    title: "Quotation-First & UPI Digital Billing",
+    description:
+      "Every project starts with a written itemized quotation. Approved milestones are settled digitally via verified UPI (7822099005-2@ybl)—Cash on Delivery is not accepted.",
+    highlights: ["UPI: 7822099005-2@ybl", "No COD", "Milestone Clarity"],
+  },
+  {
+    pillar: "Client Ownership",
+    title: "Maintainable Source & Final Handoff",
+    description:
+      "Clean TypeScript architecture, versioned deliverables, technical documentation, and full intellectual property transfer once agreed engagement terms are settled.",
+    highlights: ["Typed Codebases", "Versioned Releases", "Full IP Handoff"],
   },
 ];
 
@@ -213,9 +224,9 @@ export const PUBLIC_FAQS: FaqEntry[] = [
   {
     id: "upfront-payments",
     category: "Workflow & Quotations",
-    question: "Do I pay online before receiving a scope review?",
+    question: "How do project payments work, and is Cash on Delivery accepted?",
     answer:
-      "No. ELEVANTE operates on a quotation-first workflow so scope, deliverables, and timelines are reviewed and agreed upon clearly before project work is scheduled.",
+      "Cash on Delivery (COD) is not accepted. ELEVANTE follows a quotation-first model: after you review and approve your written scope quotation, milestone payments are settled digitally via verified UPI (7822099005-2@ybl) using PhonePe, Google Pay, Paytm, or BHIM.",
   },
   {
     id: "services-offered",
@@ -266,14 +277,14 @@ export const PRIVACY_SECTIONS = [
   },
   {
     title: "5. Retention & Contact",
-    body: "Project records and deliverables are retained to support ongoing client access, revision history, and legal compliance. To request updates or deletion of your account information, contact us at pranavlamkhade21@gmail.com.",
+    body: "Project records and deliverables are retained to support ongoing client access, revision history, and legal compliance. To request updates or deletion of your account information, contact us at elevante529@gmail.com.",
   },
 ];
 
 export const TERMS_SECTIONS = [
   {
-    title: "1. Scope & Quotation-Based Engagement",
-    body: "Submitting an enquiry or project brief through ELEVANTE initiates a scope review and does not constitute a binding service contract until ELEVANTE issues a written quotation and both parties confirm agreement on scope, timeline, and fees.",
+    title: "1. Scope, Quotation & Verified UPI Settlement",
+    body: "Submitting an enquiry or project brief through ELEVANTE initiates a scope review and does not constitute a binding service contract until ELEVANTE issues a written quotation and both parties confirm scope, timeline, and fees. All project settlements are processed digitally via verified UPI (7822099005-2@ybl); Cash on Delivery (COD) is not accepted.",
   },
   {
     title: "2. Client Responsibilities & Reference Materials",

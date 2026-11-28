@@ -12,7 +12,7 @@ VALUES
   ('00000000-0000-4000-8000-000000000001', 'customer', 'Customer', 'Registered client who submits project briefs, tracks progress, and approves quotations.', 1),
   ('00000000-0000-4000-8000-000000000002', 'staff', 'Agency Staff', 'Team member working on assigned projects and client deliverables.', 1),
   ('00000000-0000-4000-8000-000000000003', 'admin', 'Admin', 'Operations manager for services, enquiries, projects, quotations, and CMS.', 1),
-  ('00000000-0000-4000-8000-000000000004', 'super_admin', 'Super Admin', 'Founder-level administrator with full RBAC governance and platform controls.', 1);
+  ('00000000-0000-4000-8000-000000000004', 'super_admin', 'Super Admin', 'Top-level administrator with full RBAC governance and platform controls.', 1);
 
 -- 3. Granular Permissions
 INSERT OR IGNORE INTO permissions (id, code, module, description)
@@ -43,29 +43,7 @@ FROM roles r
 JOIN permissions p ON p.code IN ('analytics.read')
 WHERE r.slug = 'staff';
 
--- 4. Agency Founders
-INSERT OR IGNORE INTO team_members (id, full_name, role_title, is_founder, bio, display_order, is_public, is_active)
-VALUES
-  (
-    '11111111-1111-4111-8111-111111111101',
-    'Pranav Lamkhade',
-    'Founder',
-    1,
-    'Leads technical architecture, full-stack web platforms, database engineering, and AI/analytics solutions at ELEVANTE.',
-    1,
-    1,
-    1
-  ),
-  (
-    '11111111-1111-4111-8111-111111111102',
-    'Omkar Sable',
-    'Co-Founder',
-    1,
-    'Co-leads agency operations, client discovery, visual presentation, and cross-disciplinary execution at ELEVANTE.',
-    2,
-    1,
-    1
-  );
+-- 4. Public Team Roster Defaults (manageable via Admin -> Team)
 
 -- 5. Service Categories
 INSERT OR IGNORE INTO service_categories (id, name, slug, description, icon_name, display_order, is_published)
@@ -261,8 +239,14 @@ INSERT OR IGNORE INTO platform_settings (key, value, description, is_public)
 VALUES
   (
     'agency_profile',
-    '{"name":"ELEVANTE","email":"pranavlamkhade21@gmail.com","location":"Pune, Maharashtra, India","responseSla":"Within 1–2 business days"}',
+    '{"name":"ELEVANTE","email":"elevante529@gmail.com","location":"Pune, Maharashtra, India","responseSla":"Within 1–2 business days"}',
     'Public agency contact and identity details',
+    1
+  ),
+  (
+    'payment_policy',
+    '{"method":"UPI","upiId":"7822099005-2@ybl","payeeName":"ELEVANTE","cashOnDelivery":false}',
+    'Verified UPI digital settlement details (Cash on Delivery disabled)',
     1
   ),
   (
@@ -286,7 +270,7 @@ VALUES
     'home',
     'hero',
     'Digital solutions built for measurable business elevation.',
-    'ELEVANTE partners with founders and growing organizations to ship production websites, 3D web experiences, full-stack applications, data automation, AI workflows, and strategic brand design.',
+    'ELEVANTE partners with businesses, startups, and growing organizations to ship production websites, 3D web experiences, full-stack applications, data automation, AI workflows, and strategic brand design.',
     '{"primaryCtaLabel":"Start a Project","primaryCtaHref":"/contact","secondaryCtaLabel":"Explore Capabilities","secondaryCtaHref":"/services"}',
     1
   ),
@@ -315,8 +299,8 @@ VALUES
     '66666666-6666-4666-8666-666666666602',
     'Workflow & Quotations',
     NULL,
-    'Do I pay online before receiving a scope review?',
-    'No. ELEVANTE operates a quotation-first model: every project receives custom scoping and a transparent written quotation first so there are zero surprise costs.',
+    'How do project payments work, and is Cash on Delivery accepted?',
+    'Cash on Delivery (COD) is not accepted. ELEVANTE follows a quotation-first model: after you review and approve your written scope quotation, milestone payments are settled digitally via verified UPI (7822099005-2@ybl) using PhonePe, Google Pay, Paytm, or BHIM.',
     2,
     1
   ),

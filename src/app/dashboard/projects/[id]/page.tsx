@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { ProjectAttachmentUploader } from "@/components/portal/ProjectAttachmentUploader";
 import { ProjectStatusBadge } from "@/components/portal/ProjectStatusBadge";
 import { QuotationResponseActions } from "@/components/portal/QuotationResponseActions";
+import { UpiPaymentCard } from "@/components/payments/UpiPaymentCard";
 import { ProjectMessagesPanel } from "@/components/workflow/ProjectMessagesPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -386,6 +387,24 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
                       status={quote.status}
                       existingNote={quote.customer_response_note}
                     />
+
+                    {quote.terms ? (
+                      <div className="bg-background rounded-xl border p-3.5 text-xs">
+                        <p className="text-muted-foreground font-semibold tracking-wide uppercase">
+                          Quotation Terms &amp; Settlement Policy
+                        </p>
+                        <p className="text-foreground mt-1 leading-relaxed">{quote.terms}</p>
+                      </div>
+                    ) : null}
+
+                    {quote.status !== "declined" && quote.status !== "expired" ? (
+                      <UpiPaymentCard
+                        variant="compact"
+                        amountMinor={quote.total_minor}
+                        currency={quote.currency}
+                        referenceLabel={`${quote.quote_number} · ${project.project_code}`}
+                      />
+                    ) : null}
                   </CardContent>
                 </Card>
               ))}

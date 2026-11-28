@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, Mail, MapPin } from "lucide-react";
+import { ArrowUpRight, Mail, MapPin, ShieldCheck } from "lucide-react";
 import { BRAND } from "@/config/site";
 import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
 import { BrandLogo } from "@/components/common/BrandLogo";
@@ -23,22 +23,6 @@ const FOOTER_CAPABILITIES = [
   "AI Solutions & Workflows",
   "Branding, Logo & Deck Design",
 ];
-
-function GitHubIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="size-4">
-      <path d="M12 2C6.48 2 2 6.59 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-1.05-.01-1.9-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.36-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.97c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.25C22 6.59 17.52 2 12 2Z" />
-    </svg>
-  );
-}
-
-function LinkedInIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="size-4">
-      <path d="M6.94 8.5H3.56V19.5H6.94V8.5ZM5.25 3.5A2 2 0 1 0 5.25 7.5 2 2 0 0 0 5.25 3.5ZM20.44 13.02C20.44 9.88 18.76 8.22 16.16 8.22C14.37 8.22 13.48 9.21 13.02 9.93V8.5H9.65C9.7 9.48 9.65 19.5 9.65 19.5H13.02V13.36C13.02 13.02 13.05 12.69 13.15 12.45C13.42 11.78 14.03 11.09 15.07 11.09C16.41 11.09 17.07 12.11 17.07 13.6V19.5H20.44V13.02Z" />
-    </svg>
-  );
-}
 
 export function Footer() {
   const pathname = usePathname();
@@ -71,8 +55,8 @@ export function Footer() {
             </Link>
             <p className="text-sm leading-relaxed text-slate-300/80">{BRAND.description}</p>
             <div className="rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2.5 text-xs leading-relaxed text-slate-300">
-              Founded by <strong className="text-white">Pranav Lamkhade</strong> &amp; Co-Founded by{" "}
-              <strong className="text-white">Omkar Sable</strong>
+              <strong className="text-white">Quotation-First Studio</strong> · Full-Stack Web, AI
+              &amp; Verified UPI Settlements (<span className="text-emerald-300">No COD</span>)
             </div>
           </div>
 
@@ -153,27 +137,18 @@ export function Footer() {
             </Link>
 
             <div className="flex items-center gap-2.5 pt-1">
-              <a
-                href="https://www.linkedin.com/in/pranav-lamkhade-6b48bb372"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="ELEVANTE Founder LinkedIn"
+              <Link
+                href="/login"
+                aria-label="ELEVANTE Client Portal"
+                title="Client Portal Login"
                 className="inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/50 hover:text-white"
               >
-                <LinkedInIcon />
-              </a>
-              <a
-                href="https://github.com/pranav-6944"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="ELEVANTE GitHub"
-                className="inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/50 hover:text-white"
-              >
-                <GitHubIcon />
-              </a>
+                <ShieldCheck className="size-4" aria-hidden="true" />
+              </Link>
               <a
                 href={`mailto:${AGENCY_CONTACT.email}`}
                 aria-label="Email ELEVANTE"
+                title={AGENCY_CONTACT.email}
                 className="inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/50 hover:text-white"
               >
                 <Mail className="size-4" aria-hidden="true" />
