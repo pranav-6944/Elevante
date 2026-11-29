@@ -25,3 +25,37 @@ export function hasAllowedRole(
 export function getDefaultHomeForRole(role: UserRole | null | undefined): string {
   return isAdminPanelRole(role) ? "/admin" : "/dashboard";
 }
+
+export interface NavbarActionItem {
+  href: string;
+  label: string;
+  isDashboard: boolean;
+}
+
+export function resolveNavbarSessionActions(role: UserRole | null | undefined): {
+  secondaryAction: NavbarActionItem;
+  primaryAction: NavbarActionItem;
+} {
+  if (!role) {
+    return {
+      secondaryAction: { href: "/login", label: "Sign In", isDashboard: false },
+      primaryAction: { href: "/contact", label: "Start a Project", isDashboard: false },
+    };
+  }
+
+  if (isAdminPanelRole(role)) {
+    return {
+      secondaryAction: { href: "/dashboard", label: "Client Dashboard", isDashboard: true },
+      primaryAction: { href: "/admin", label: "Admin Dashboard", isDashboard: true },
+    };
+  }
+
+  return {
+    secondaryAction: { href: "/dashboard", label: "Dashboard", isDashboard: true },
+    primaryAction: {
+      href: "/dashboard/projects/new",
+      label: "Start a Project",
+      isDashboard: false,
+    },
+  };
+}

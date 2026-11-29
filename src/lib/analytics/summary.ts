@@ -128,4 +128,3 @@ export function summarizeAdminAnalytics(input: AdminAnalyticsInput): AdminAnalyt
     },
   };
 }
-

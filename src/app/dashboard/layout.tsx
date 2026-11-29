@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
-import { LogOut, Shield } from "lucide-react";
+import { Home, LogOut, Shield } from "lucide-react";
 import { signOutAction } from "@/actions/auth.actions";
 import { requireAuthOrRedirect } from "@/lib/auth/guards";
 import { isAdminPanelRole } from "@/lib/auth/rbac";
@@ -36,17 +36,28 @@ async function DashboardShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <header className="bg-card/95 sticky top-0 z-40 border-b backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard" className="inline-flex items-center">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <Link
+              href="/"
+              aria-label="Go to ELEVANTE Website Home"
+              title="Back to Website Home"
+              className="inline-flex items-center rounded-md focus-visible:outline-2"
+            >
               <BrandLogo variant="horizontal" className="h-8 w-auto" priority />
             </Link>
-            <Badge variant="outline" className="hidden sm:inline-flex">
-              Client Portal
-            </Badge>
+            <Link href="/dashboard" className="hidden sm:inline-flex">
+              <Badge variant="outline">Client Portal</Badge>
+            </Link>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/" className="inline-flex items-center gap-1.5">
+                <Home className="size-4" aria-hidden="true" />
+                <span>Home</span>
+              </Link>
+            </Button>
             {isAdminPanelRole(profile.role) ? (
               <Button asChild variant="outline" size="sm">
                 <Link href="/admin" className="inline-flex items-center gap-1.5">
@@ -59,7 +70,7 @@ async function DashboardShell({ children }: { children: ReactNode }) {
               <p className="text-foreground font-semibold">{profile.fullName}</p>
               <p className="text-muted-foreground">{profile.email}</p>
             </div>
-            <Badge variant="secondary" className="capitalize">
+            <Badge variant="secondary" className="hidden capitalize sm:inline-flex">
               {profile.roleName}
             </Badge>
             <form action={signOutAction}>

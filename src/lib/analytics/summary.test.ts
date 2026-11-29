@@ -53,4 +53,3 @@ test("summarizeAdminAnalytics computes quote pipeline, UPI collections, and conv
 
   assert.deepEqual(result.topServices[0], { title: "Website Development", count: 2 });
 });
-

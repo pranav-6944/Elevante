@@ -3,8 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, ArrowRight } from "lucide-react";
-import { isAdminPanelRole } from "@/lib/auth/rbac";
+import { Menu, ArrowRight, LayoutDashboard } from "lucide-react";
+import { resolveNavbarSessionActions } from "@/lib/auth/rbac";
 import { resolveActiveNavHref } from "@/lib/motion/velocity-highlight";
 import type { UserRole } from "@/types";
 import { BrandLogo } from "@/components/common/BrandLogo";
@@ -39,15 +39,7 @@ export function Navbar({
     pathname,
     NAV_LINKS.map((item) => item.href)
   );
-  const isAdminSession = Boolean(sessionUser && isAdminPanelRole(sessionUser.role));
-  const secondaryAction = sessionUser
-    ? { href: "/dashboard", label: "Client Portal" }
-    : { href: "/login", label: "Sign In" };
-  const primaryAction = sessionUser
-    ? isAdminSession
-      ? { href: "/admin", label: "Admin Panel" }
-      : { href: "/dashboard/projects/new", label: "Start a Project" }
-    : { href: "/contact", label: "Start a Project" };
+  const { secondaryAction, primaryAction } = resolveNavbarSessionActions(sessionUser?.role);
 
   return (
     <header className="border-border/80 bg-card/90 sticky top-0 z-40 w-full border-b backdrop-blur-md">
@@ -91,7 +83,12 @@ export function Navbar({
 
         <div className="hidden items-center gap-2.5 md:flex">
           <Button asChild variant="ghost" size="default">
-            <Link href={secondaryAction.href}>{secondaryAction.label}</Link>
+            <Link href={secondaryAction.href} className="inline-flex items-center gap-1.5">
+              {secondaryAction.isDashboard ? (
+                <LayoutDashboard className="size-4" aria-hidden="true" />
+              ) : null}
+              <span>{secondaryAction.label}</span>
+            </Link>
           </Button>
           <Button
             asChild
@@ -99,6 +96,9 @@ export function Navbar({
             className="bg-brand-gradient px-4 text-white hover:opacity-95"
           >
             <Link href={primaryAction.href} className="inline-flex items-center gap-1.5">
+              {primaryAction.isDashboard ? (
+                <LayoutDashboard className="size-4" aria-hidden="true" />
+              ) : null}
               <span>{primaryAction.label}</span>
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
@@ -156,8 +156,15 @@ export function Navbar({
                 })}
                 <div className="flex flex-col gap-2 pt-4">
                   <Button asChild variant="outline" size="lg" className="w-full">
-                    <Link href={secondaryAction.href} onClick={() => setOpen(false)}>
-                      {secondaryAction.label}
+                    <Link
+                      href={secondaryAction.href}
+                      onClick={() => setOpen(false)}
+                      className="inline-flex items-center justify-center gap-2"
+                    >
+                      {secondaryAction.isDashboard ? (
+                        <LayoutDashboard className="size-4" aria-hidden="true" />
+                      ) : null}
+                      <span>{secondaryAction.label}</span>
                     </Link>
                   </Button>
                   <Button
@@ -165,8 +172,15 @@ export function Navbar({
                     size="lg"
                     className="bg-brand-gradient w-full text-white hover:opacity-95"
                   >
-                    <Link href={primaryAction.href} onClick={() => setOpen(false)}>
-                      {primaryAction.label}
+                    <Link
+                      href={primaryAction.href}
+                      onClick={() => setOpen(false)}
+                      className="inline-flex items-center justify-center gap-2"
+                    >
+                      {primaryAction.isDashboard ? (
+                        <LayoutDashboard className="size-4" aria-hidden="true" />
+                      ) : null}
+                      <span>{primaryAction.label}</span>
                     </Link>
                   </Button>
                 </div>

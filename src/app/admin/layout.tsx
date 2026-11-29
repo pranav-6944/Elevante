@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { Home, LogOut, ShieldCheck } from "lucide-react";
 import { signOutAction } from "@/actions/auth.actions";
 import { requireRoleOrRedirect } from "@/lib/auth/guards";
 import { ADMIN_PANEL_ROLES, isAdminRole } from "@/lib/auth/rbac";
@@ -45,25 +45,43 @@ async function AdminAuthShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <header className="bg-brand-navy sticky top-0 z-40 border-b text-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
+          <div className="flex items-center gap-3 sm:gap-4">
             <Link
-              href="/admin"
-              className="inline-flex items-center gap-2 rounded-lg bg-white px-2.5 py-1"
+              href="/"
+              aria-label="Go to ELEVANTE Website Home"
+              title="Back to Website Home"
+              className="inline-flex items-center gap-2 rounded-lg bg-white px-2.5 py-1 focus-visible:outline-2"
             >
               <BrandLogo variant="horizontal" className="h-6 w-auto" priority />
             </Link>
-            <Badge className="bg-brand-green text-white">Admin</Badge>
+            <Link href="/admin" className="hidden sm:inline-flex">
+              <Badge className="bg-brand-green text-white">Admin</Badge>
+            </Link>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3">
             <Button
               asChild
               variant="ghost"
               size="sm"
               className="text-white hover:bg-white/10 hover:text-white"
             >
-              <Link href="/dashboard">Client View</Link>
+              <Link href="/" className="inline-flex items-center gap-1.5">
+                <Home className="size-4" aria-hidden="true" />
+                <span>Home</span>
+              </Link>
+            </Button>
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-white hover:bg-white/10 hover:text-white"
+            >
+              <Link href="/dashboard">
+                <span className="sm:hidden">Client</span>
+                <span className="hidden sm:inline">Client View</span>
+              </Link>
             </Button>
             <span className="hidden items-center gap-1.5 text-xs text-white/85 sm:inline-flex">
               <ShieldCheck className="text-brand-green size-4" aria-hidden="true" />

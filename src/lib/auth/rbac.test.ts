@@ -6,6 +6,7 @@ import {
   isAdminPanelRole,
   isAdminRole,
   isSuperAdminRole,
+  resolveNavbarSessionActions,
 } from "./rbac.ts";
 
 test("RBAC role helpers enforce customer vs staff vs admin vs super_admin boundaries", () => {
@@ -25,4 +26,21 @@ test("RBAC role helpers enforce customer vs staff vs admin vs super_admin bounda
   assert.equal(getDefaultHomeForRole("customer"), "/dashboard");
   assert.equal(getDefaultHomeForRole("staff"), "/admin");
   assert.equal(getDefaultHomeForRole("super_admin"), "/admin");
+
+  assert.deepEqual(resolveNavbarSessionActions(null), {
+    secondaryAction: { href: "/login", label: "Sign In", isDashboard: false },
+    primaryAction: { href: "/contact", label: "Start a Project", isDashboard: false },
+  });
+  assert.deepEqual(resolveNavbarSessionActions("customer"), {
+    secondaryAction: { href: "/dashboard", label: "Dashboard", isDashboard: true },
+    primaryAction: {
+      href: "/dashboard/projects/new",
+      label: "Start a Project",
+      isDashboard: false,
+    },
+  });
+  assert.deepEqual(resolveNavbarSessionActions("super_admin"), {
+    secondaryAction: { href: "/dashboard", label: "Client Dashboard", isDashboard: true },
+    primaryAction: { href: "/admin", label: "Admin Dashboard", isDashboard: true },
+  });
 });
