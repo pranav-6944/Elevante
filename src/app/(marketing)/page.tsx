@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Layers3, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Layers3,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { BRAND } from "@/config/site";
 import { getPublicEnv } from "@/config/env";
 import {
@@ -99,7 +106,7 @@ export default async function HomePage() {
       />
 
       {/* 1. Hero Section */}
-      <section className="relative overflow-hidden border-b bg-[#f3f6f4] py-10 sm:py-16 lg:py-20">
+      <section className="relative overflow-hidden border-b bg-[#f3f6f4] pt-5 pb-10 sm:pt-8 sm:pb-14 lg:py-20">
         {/* Atmospheric light-to-studio-teal backdrop blending left copy cleanly into right studio visual */}
         <div
           aria-hidden="true"
@@ -114,9 +121,9 @@ export default async function HomePage() {
           className="pointer-events-none absolute top-1/2 right-[-6%] hidden size-[680px] -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(49,156,120,0.22)_0%,rgba(18,59,63,0.2)_45%,transparent_72%)] blur-3xl lg:block"
         />
 
-        <div className="relative mx-auto grid max-w-6xl items-center gap-8 px-4 sm:gap-10 sm:px-6 lg:grid-cols-[1.02fr_1.06fr] lg:gap-8">
-          <div className="space-y-5 sm:space-y-6">
-            <div className="bg-card text-secondary inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-xs sm:px-3.5 sm:text-xs">
+        <div className="relative mx-auto flex max-w-6xl flex-col gap-5 px-4 sm:gap-6 sm:px-6 lg:grid lg:grid-cols-[1.02fr_1.06fr] lg:items-center lg:gap-8">
+          <div className="contents lg:block lg:space-y-6">
+            <div className="bg-card text-secondary hidden max-w-full items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-xs lg:inline-flex">
               <Sparkles className="text-brand-green size-3.5 shrink-0" aria-hidden="true" />
               <ScrambleText
                 text="Digital Engineering, AI, Analytics & Brand Design"
@@ -126,53 +133,86 @@ export default async function HomePage() {
               />
             </div>
 
-            <h1 className="text-foreground text-[1.875rem] leading-[1.12] font-bold tracking-tight sm:text-5xl lg:text-6xl">
+            <h1 className="text-foreground order-2 text-center text-[1.95rem] leading-[1.12] font-bold tracking-tight sm:text-5xl lg:text-left lg:text-6xl">
               {heroSection?.title ? (
                 heroSection.title
               ) : (
                 <>
                   Digital solutions built for{" "}
-                  <span className="text-brand-gradient">measurable business elevation.</span>
+                  <span className="text-[#188662] lg:bg-[image:var(--brand-gradient)] lg:bg-clip-text lg:text-transparent">
+                    measurable
+                  </span>{" "}
+                  <span className="lg:bg-[image:var(--brand-gradient)] lg:bg-clip-text lg:text-transparent">
+                    business elevation.
+                  </span>
                 </>
               )}
             </h1>
 
-            <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed sm:text-lg">
+            <p className="text-muted-foreground order-3 mx-auto max-w-md text-center text-sm leading-relaxed sm:max-w-2xl sm:text-lg lg:mx-0 lg:text-left">
               {heroSection?.subtitle ||
-                "ELEVANTE partners with businesses, startups, and growing organizations to ship production websites, interactive 3D web experiences, full-stack applications, data automation, AI workflows, and strategic brand design."}
+                "ELEVANTE partners with growing businesses to build production websites, 3D web experiences, full-stack apps, data automation, AI workflows, and brand design."}
             </p>
 
-            <div className="grid grid-cols-1 gap-3 pt-1 sm:flex sm:flex-wrap sm:items-center">
+            <div className="order-5 grid grid-cols-2 gap-3 pt-1 lg:flex lg:flex-wrap lg:items-center">
               <Button
                 asChild
                 size="lg"
-                className="bg-brand-gradient w-full px-6 text-white hover:opacity-95 sm:w-auto"
+                className="order-2 h-11 rounded-full bg-[#0c1d31] px-3 text-[13px] text-white shadow-[0_10px_24px_rgba(12,29,49,0.2)] hover:opacity-95 lg:order-1 lg:h-10 lg:w-auto lg:rounded-md lg:bg-[image:var(--brand-gradient)] lg:px-6 lg:text-sm lg:shadow-none"
               >
-                <Link href="/contact" className="inline-flex items-center justify-center gap-2">
+                <Link
+                  href="/contact"
+                  className="inline-flex items-center justify-center gap-1.5 sm:gap-2"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#1fa97a] text-white lg:hidden"
+                  >
+                    <ArrowUpRight className="size-3.5" />
+                  </span>
                   <span>Start a Project</span>
-                  <ArrowRight className="size-4" aria-hidden="true" />
+                  <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
                 </Link>
               </Button>
-              <Button asChild size="lg" variant="outline" className="w-full px-6 sm:w-auto">
-                <Link href="/services" className="inline-flex items-center justify-center">
-                  Explore Capabilities
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="lg:bg-background lg:text-foreground lg:hover:bg-accent order-1 h-11 rounded-full border-2 border-[#17264F]/85 bg-white px-3 text-[13px] text-[#0f223d] shadow-xs hover:bg-slate-50 lg:order-2 lg:h-10 lg:w-auto lg:rounded-md lg:border lg:px-6 lg:text-sm lg:shadow-2xs"
+              >
+                <Link
+                  href="/services"
+                  aria-label="Explore Capabilities"
+                  className="inline-flex items-center justify-center gap-1.5"
+                >
+                  <span className="lg:hidden">Capabilities</span>
+                  <span aria-hidden="true" className="hidden lg:inline">
+                    Explore Capabilities
+                  </span>
+                  <ArrowUpRight className="size-4 shrink-0 lg:hidden" aria-hidden="true" />
                 </Link>
               </Button>
             </div>
 
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs font-medium">
+            <div className="text-muted-foreground order-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-y border-slate-900/10 py-3 text-xs font-medium lg:justify-start lg:gap-x-6 lg:border-y-0 lg:py-0 lg:pt-2">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="text-brand-green size-4" aria-hidden="true" />
-                Quotation-first transparency
+                <CheckCircle2 className="text-brand-green size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Quotation-first <span className="hidden sm:inline">transparency</span>
+                </span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="text-secondary size-4" aria-hidden="true" />
-                Security-first full-stack architecture
+                <ShieldCheck className="text-secondary size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Security-first <span className="hidden lg:inline">full-stack </span>architecture
+                </span>
               </span>
             </div>
           </div>
 
-          <HeroVisual />
+          <div className="order-1 lg:order-none">
+            <HeroVisual />
+          </div>
         </div>
       </section>
 

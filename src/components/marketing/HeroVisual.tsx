@@ -2,6 +2,7 @@
 
 import { type PointerEvent, useEffect, useState } from "react";
 import Image from "next/image";
+import { Sparkles } from "lucide-react";
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 import {
   getNextHeroSlideIndex,
@@ -74,7 +75,7 @@ export function HeroVisual() {
           rotateY: prefersReducedMotion ? 0 : rotateY,
           transformPerspective: 1200,
         }}
-        className="relative aspect-[1800/1344] w-full overflow-hidden rounded-2xl bg-[#081921] shadow-[0_18px_48px_rgba(8,21,29,0.38)] ring-1 ring-white/20 will-change-transform sm:rounded-3xl lg:shadow-[0_24px_60px_rgba(8,21,29,0.5)]"
+        className="relative aspect-[1800/1344] w-full overflow-hidden rounded-2xl bg-[#081921] shadow-[0_18px_48px_rgba(8,21,29,0.34)] ring-1 ring-white/20 will-change-transform sm:rounded-3xl lg:shadow-[0_24px_60px_rgba(8,21,29,0.5)]"
       >
         <AnimatePresence mode="sync" initial={false}>
           <motion.div
@@ -98,10 +99,25 @@ export function HeroVisual() {
             />
           </motion.div>
         </AnimatePresence>
+
+        {/* Mobile-only frosted capability pill + slide counter overlays */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/45 bg-white/85 px-3 py-1 text-[11px] font-semibold text-[#17264F] shadow-sm backdrop-blur-md lg:hidden"
+        >
+          <Sparkles className="text-brand-green size-3 shrink-0" aria-hidden="true" />
+          <span>Web · 3D · AI · Analytics · Brand</span>
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 bottom-3 z-10 rounded-full border border-white/25 bg-slate-900/70 px-2.5 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-white backdrop-blur-md lg:hidden"
+        >
+          0{activeIndex + 1} / 0{HERO_SLIDES.length}
+        </div>
       </motion.div>
 
       {/* Subtle slide indicators below the frame (zero overlap with artwork) */}
-      <div className="mt-3 flex items-center justify-center gap-2 lg:justify-end">
+      <div className="mt-2.5 flex items-center justify-center gap-2 lg:mt-3 lg:justify-end">
         {HERO_SLIDES.map((slide, idx) => {
           const isCurrent = idx === activeIndex;
           return (
