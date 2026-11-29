@@ -104,7 +104,9 @@ async function AdminProjectDetailBody({ params }: { params: Promise<{ id: string
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <p className="text-foreground leading-relaxed">{project.summary}</p>
+          <p className="text-foreground leading-relaxed [overflow-wrap:anywhere]">
+            {project.summary}
+          </p>
           <div className="text-muted-foreground flex flex-wrap gap-4 text-xs">
             <span>Submitted: {formatShortDate(project.submitted_at)}</span>
             <span>Deadline: {formatShortDate(project.desired_deadline)}</span>
@@ -132,9 +134,9 @@ async function AdminProjectDetailBody({ params }: { params: Promise<{ id: string
               <p className="text-muted-foreground">No custom service brief responses.</p>
             ) : (
               responses.map((resp) => (
-                <div key={resp.id} className="bg-background rounded-xl border p-3">
+                <div key={resp.id} className="bg-background min-w-0 rounded-xl border p-3">
                   <p className="text-muted-foreground text-xs">{resp.field_label}</p>
-                  <p className="text-foreground mt-1 whitespace-pre-wrap">
+                  <p className="text-foreground mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
                     {Array.isArray(resp.response_value)
                       ? resp.response_value.join(", ")
                       : typeof resp.response_value === "boolean"

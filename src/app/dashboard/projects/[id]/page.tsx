@@ -106,13 +106,15 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
                 <Badge variant="secondary">{project.serviceTitle}</Badge>
               )}
             </div>
-            <h1 className="text-foreground text-2xl font-bold tracking-tight sm:text-3xl">
+            <h1 className="text-foreground text-2xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">
               {project.title}
             </h1>
           </div>
         </div>
 
-        <p className="text-muted-foreground max-w-4xl text-sm leading-relaxed">{project.summary}</p>
+        <p className="text-muted-foreground max-w-4xl text-sm leading-relaxed [overflow-wrap:anywhere]">
+          {project.summary}
+        </p>
 
         <div className="grid gap-3 pt-1 text-xs sm:grid-cols-3">
           <div className="bg-card rounded-xl border p-3.5">
@@ -155,7 +157,7 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
       ) : null}
 
       <Tabs defaultValue={activePaymentDue ? "quotations" : "brief"} className="space-y-6">
-        <TabsList className="flex flex-wrap justify-start gap-1">
+        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1.5 p-1.5 sm:flex-wrap lg:w-fit lg:flex-nowrap">
           <TabsTrigger value="brief" className="gap-1.5">
             <FileText className="size-3.5" aria-hidden="true" />
             Brief Snapshot ({responses.length})
@@ -198,11 +200,11 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
               ) : (
                 <dl className="grid gap-4 sm:grid-cols-2">
                   {responses.map((item) => (
-                    <div key={item.id} className="bg-background rounded-xl border p-4">
+                    <div key={item.id} className="bg-background min-w-0 rounded-xl border p-4">
                       <dt className="text-muted-foreground text-xs font-medium">
                         {item.field_label}
                       </dt>
-                      <dd className="text-foreground mt-1.5 text-sm whitespace-pre-wrap">
+                      <dd className="text-foreground mt-1.5 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">
                         {formatResponseValue(item.response_value)}
                       </dd>
                     </div>
