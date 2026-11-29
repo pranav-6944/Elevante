@@ -3,7 +3,7 @@ export const BRAND = {
   legalName: "ELEVANTE Digital Solutions",
   tagline: "Digital Solutions Agency",
   description:
-    "ELEVANTE is a digital solutions agency building production websites, 3D web experiences, full-stack applications, AI solutions, data analytics, automation, and strategic brand design.",
+    "ELEVANTE is a digital solutions agency building websites, 3D web experiences, full-stack apps, AI workflows, data analytics, and strategic brand design.",
   colors: {
     deepNavy: "#17264F",
     tealBlue: "#245B70",
@@ -26,5 +26,11 @@ export const BRAND = {
       height: 929,
       alt: "ELEVANTE vertical logo",
     },
+  },
+  ogImage: {
+    src: "/images/og-cover.png",
+    width: 1200,
+    height: 630,
+    alt: "ELEVANTE — Websites, 3D Web, AI Systems, Data Analytics & Brand Design",
   },
 } as const;

@@ -8,6 +8,7 @@ interface BuildMetadataInput {
   description: string;
   path: string;
   noIndex?: boolean;
+  absoluteTitle?: boolean;
 }
 
 export function buildMetadata({
@@ -15,14 +16,16 @@ export function buildMetadata({
   description,
   path,
   noIndex = false,
+  absoluteTitle = false,
 }: BuildMetadataInput): Metadata {
   const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = new URL(normalizedPath, NEXT_PUBLIC_SITE_URL).toString();
-  const ogImage = new URL(BRAND.logos.mark.src, NEXT_PUBLIC_SITE_URL).toString();
+  const ogImage = new URL(BRAND.ogImage.src, NEXT_PUBLIC_SITE_URL).toString();
+  const displayTitle = absoluteTitle ? title : `${title} | ${BRAND.name}`;
 
   return {
-    title,
+    title: absoluteTitle ? { absolute: title } : title,
     description,
     alternates: {
       canonical: normalizedPath,
@@ -31,21 +34,21 @@ export function buildMetadata({
     openGraph: {
       type: "website",
       siteName: BRAND.name,
-      title: `${title} | ${BRAND.name}`,
+      title: displayTitle,
       description,
       url,
       images: [
         {
           url: ogImage,
-          width: BRAND.logos.mark.width,
-          height: BRAND.logos.mark.height,
-          alt: BRAND.logos.mark.alt,
+          width: BRAND.ogImage.width,
+          height: BRAND.ogImage.height,
+          alt: BRAND.ogImage.alt,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title: `${title} | ${BRAND.name}`,
+      title: displayTitle,
       description,
       images: [ogImage],
     },

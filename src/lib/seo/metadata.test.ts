@@ -26,6 +26,19 @@ test("buildMetadata sets canonical URL, OpenGraph image, and optional noIndex", 
   assert.equal(meta.alternates?.canonical, "/dashboard");
   assert.deepEqual(meta.robots, { index: false, follow: false });
   assert.ok(Array.isArray(meta.openGraph?.images));
+  const firstImage = meta.openGraph?.images[0] as { url?: string; width?: number; height?: number };
+  assert.ok(firstImage.url?.endsWith("/images/og-cover.png"));
+  assert.equal(firstImage.width, 1200);
+  assert.equal(firstImage.height, 630);
+
+  const homeMeta = buildMetadata({
+    title: "ELEVANTE — Digital Solutions Agency",
+    description: "Home page description",
+    path: "/",
+    absoluteTitle: true,
+  });
+  assert.deepEqual(homeMeta.title, { absolute: "ELEVANTE — Digital Solutions Agency" });
+  assert.equal(homeMeta.openGraph?.title, "ELEVANTE — Digital Solutions Agency");
 });
 
 test("buildBreadcrumbJsonLd and buildOrganizationJsonLd produce valid Schema.org graphs", () => {

@@ -44,6 +44,7 @@ export const metadata = buildMetadata({
   title: `${BRAND.name} — Digital Solutions Agency`,
   description: BRAND.description,
   path: "/",
+  absoluteTitle: true,
 });
 
 export default async function HomePage() {
@@ -238,7 +239,7 @@ export default async function HomePage() {
           <SectionHeader
             eyebrow="Portfolio"
             title="Featured Work & Case Studies"
-            description="Verified project case studies managed dynamically through the ELEVANTE Admin CMS."
+            description="Selected production web, AI, analytics, and brand design engagements across industries."
           />
           <Button asChild variant="outline" className="shrink-0">
             <Link href="/portfolio">Open Portfolio</Link>
@@ -270,8 +271,8 @@ export default async function HomePage() {
           </div>
         ) : (
           <EmptyState
-            title="Published Case Studies Render Here Automatically"
-            description="ELEVANTE never publishes fabricated demo projects. Live case studies and measurable outcomes appear here directly from your Admin Portfolio CMS."
+            title="Private Walkthroughs & Live Architecture Demos"
+            description="We only publish public case studies with direct client permission—never fabricated mockups. Contact us for relevant work samples matched to your project."
             action={
               <Button asChild className="bg-brand-gradient text-white hover:opacity-95">
                 <Link href="/contact">Request Relevant Work Samples</Link>
@@ -320,15 +321,15 @@ export default async function HomePage() {
         </Reveal>
       </section>
 
-      {/* 9. Testimonials */}
-      <section className="bg-card/45 border-y py-16">
-        <div className="mx-auto max-w-6xl space-y-8 px-6">
-          <SectionHeader
-            eyebrow="Client Trust"
-            title="Client Testimonials"
-            description="Authentic client feedback curated and published strictly from verified project records."
-          />
-          {previewTestimonials.length > 0 ? (
+      {/* 9. Testimonials (rendered once verified client reviews exist) */}
+      {previewTestimonials.length > 0 ? (
+        <section className="bg-card/45 border-y py-16">
+          <div className="mx-auto max-w-6xl space-y-8 px-6">
+            <SectionHeader
+              eyebrow="Client Trust"
+              title="Client Testimonials"
+              description="Verified feedback from clients across completed web, AI, and brand engagements."
+            />
             <div className="grid gap-5 md:grid-cols-3">
               {previewTestimonials.map((t) => (
                 <Card key={t.id} className="bg-card">
@@ -346,14 +347,9 @@ export default async function HomePage() {
                 </Card>
               ))}
             </div>
-          ) : (
-            <EmptyState
-              title="Verified Client Reviews Connect Automatically"
-              description="In compliance with ELEVANTE's accuracy policy, no synthetic or placeholder reviews are shown. Published client testimonials appear here once saved in Admin CMS."
-            />
-          )}
-        </div>
-      </section>
+          </div>
+        </section>
+      ) : null}
 
       {/* 10. Frequently Asked Questions */}
       <HomeFaqSection items={previewFaqs} />

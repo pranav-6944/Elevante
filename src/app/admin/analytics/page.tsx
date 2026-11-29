@@ -23,16 +23,73 @@ async function AnalyticsContent() {
         <p className="text-secondary text-xs font-semibold tracking-widest uppercase">
           Operational Intelligence
         </p>
-        <h1 className="text-foreground text-3xl font-bold tracking-tight">Analytics & Reports</h1>
+        <h1 className="text-foreground text-3xl font-bold tracking-tight">
+          Analytics &amp; Reports
+        </h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Real-time counts derived directly from submitted enquiries, projects, and quotations.
+          Real-time revenue, payment milestones, conversion funnel, and pipeline counts from D1.
         </p>
       </div>
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: "Total Enquiries", value: String(data.funnel.totalEnquiries) },
+          {
+            label: "Converted Leads",
+            value: `${data.funnel.convertedEnquiries} (${data.funnel.conversionRatePct}%)`,
+          },
+          { label: "Registered Clients", value: String(data.funnel.totalCustomers) },
+          {
+            label: "Active / Completed",
+            value: `${data.funnel.activeProjects} / ${data.funnel.completedProjects}`,
+          },
+        ].map((kpi) => (
+          <Card key={kpi.label} className="bg-card">
+            <CardContent className="space-y-1 pt-5">
+              <p className="text-muted-foreground text-xs font-medium">{kpi.label}</p>
+              <p className="text-foreground font-mono text-2xl font-bold">{kpi.value}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-3">
         <Card className="bg-card">
           <CardHeader>
-            <CardTitle className="text-lg">Quotation Pipeline by Currency</CardTitle>
+            <CardTitle className="text-lg">Verified UPI Collections</CardTitle>
+            <CardDescription>
+              Settled milestone payments vs UTR submissions awaiting admin review.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {data.paymentsByCurrency.length === 0 ? (
+              <p className="text-muted-foreground">No UPI milestone payments submitted yet.</p>
+            ) : (
+              data.paymentsByCurrency.map((row) => (
+                <div
+                  key={row.currency}
+                  className="bg-background flex items-center justify-between rounded-xl border p-3.5"
+                >
+                  <span className="font-mono font-semibold">{row.currency}</span>
+                  <div className="text-right text-xs">
+                    <p className="text-brand-green font-semibold">
+                      Verified ({row.verifiedCount}):{" "}
+                      {formatMoneyMinor(row.verifiedMinor, row.currency)}
+                    </p>
+                    <p className="text-muted-foreground font-medium">
+                      Pending UTR ({row.pendingCount}):{" "}
+                      {formatMoneyMinor(row.pendingMinor, row.currency)}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card">
+          <CardHeader>
+            <CardTitle className="text-lg">Quotation Pipeline</CardTitle>
             <CardDescription>
               Issued (non-draft) vs client-accepted quotation totals.
             </CardDescription>

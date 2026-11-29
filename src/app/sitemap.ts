@@ -24,21 +24,25 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     getPublishedServices(),
     getPublishedPortfolioProjects(),
   ]);
+  const staticLastMod = new Date("2026-11-29T00:00:00.000Z");
 
   const staticEntries: MetadataRoute.Sitemap = STATIC_PUBLIC_ROUTES.map((route) => ({
     url: new URL(route.path, NEXT_PUBLIC_SITE_URL).toString(),
+    lastModified: staticLastMod,
     changeFrequency: route.changeFrequency,
     priority: route.priority,
   }));
 
   const serviceEntries: MetadataRoute.Sitemap = services.map((svc) => ({
     url: new URL(`/services/${svc.slug}`, NEXT_PUBLIC_SITE_URL).toString(),
+    lastModified: svc.updatedAt ? new Date(svc.updatedAt) : staticLastMod,
     changeFrequency: "weekly" as const,
     priority: 0.85,
   }));
 
   const portfolioEntries: MetadataRoute.Sitemap = portfolio.map((item) => ({
     url: new URL(`/portfolio/${item.slug}`, NEXT_PUBLIC_SITE_URL).toString(),
+    lastModified: item.updatedAt ? new Date(item.updatedAt) : staticLastMod,
     changeFrequency: "monthly" as const,
     priority: 0.8,
   }));

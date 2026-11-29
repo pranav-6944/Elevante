@@ -557,22 +557,21 @@ export async function getAdminTeamAndRolesData() {
   };
 }
 
+import { summarizeAdminAnalytics } from "@/lib/analytics/summary";
+
 export async function getAdminAnalyticsData() {
   if (!(await isD1Configured())) {
-    return {
-      projectsByStatus: [] as Array<{ status: string; count: number }>,
-      enquiriesByStatus: [] as Array<{ status: string; count: number }>,
-      quotationsByStatus: [] as Array<{ status: string; count: number }>,
-      totalsByCurrency: [] as Array<{
-        currency: string;
-        quotedMinor: number;
-        acceptedMinor: number;
-      }>,
-      topServices: [] as Array<{ title: string; count: number }>,
-    };
+    return summarizeAdminAnalytics({
+      projects: [],
+      enquiries: [],
+      quotes: [],
+      payments: [],
+      services: [],
+      totalCustomers: 0,
+    });
   }
 
-  const [projects, enquiries, quotes, services] = await Promise.all([
+  const [projects, enquiries, quotes, payments, services, customerRow] = await Promise.all([
     queryAll<{ status: string; service_id: string }>(
       `SELECT status, service_id FROM project_requests`
     ),
@@ -580,43 +579,26 @@ export async function getAdminAnalyticsData() {
     queryAll<{ status: string; total_minor: number; currency: string }>(
       `SELECT status, total_minor, currency FROM quotations`
     ),
+    queryAll<{ status: string; amount_minor: number; currency: string }>(
+      `SELECT status, amount_minor, currency FROM payment_records`
+    ),
     queryAll<{ id: string; title: string }>(`SELECT id, title FROM services`),
+    queryOne<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt
+       FROM profiles p
+       JOIN roles r ON r.id = p.role_id
+       WHERE r.slug = 'customer' AND p.is_active = 1`
+    ),
   ]);
 
-  const countBy = <T extends string>(items: T[]) => {
-    const map = new Map<string, number>();
-    for (const k of items) map.set(k, (map.get(k) ?? 0) + 1);
-    return Array.from(map.entries()).map(([status, count]) => ({ status, count }));
-  };
-
-  const svcMap = new Map(services.map((s) => [s.id, s.title]));
-  const svcCounts = new Map<string, number>();
-  for (const p of projects) {
-    const title = svcMap.get(p.service_id) ?? "Other";
-    svcCounts.set(title, (svcCounts.get(title) ?? 0) + 1);
-  }
-
-  const currencyMap = new Map<string, { quotedMinor: number; acceptedMinor: number }>();
-  for (const q of quotes) {
-    if (q.status === "draft") continue;
-    const entry = currencyMap.get(q.currency) ?? { quotedMinor: 0, acceptedMinor: 0 };
-    entry.quotedMinor += Number(q.total_minor);
-    if (q.status === "accepted") entry.acceptedMinor += Number(q.total_minor);
-    currencyMap.set(q.currency, entry);
-  }
-
-  return {
-    projectsByStatus: countBy(projects.map((p) => p.status)),
-    enquiriesByStatus: countBy(enquiries.map((e) => e.status)),
-    quotationsByStatus: countBy(quotes.map((q) => q.status)),
-    totalsByCurrency: Array.from(currencyMap.entries()).map(([currency, v]) => ({
-      currency,
-      ...v,
-    })),
-    topServices: Array.from(svcCounts.entries())
-      .map(([title, count]) => ({ title, count }))
-      .sort((a, b) => b.count - a.count),
-  };
+  return summarizeAdminAnalytics({
+    projects,
+    enquiries,
+    quotes,
+    payments,
+    services,
+    totalCustomers: Number(customerRow?.cnt ?? 0),
+  });
 }
 
 export async function getAdminAuditLogs(limit = 100): Promise<AuditLogRow[]> {

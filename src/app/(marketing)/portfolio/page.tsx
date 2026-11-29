@@ -31,15 +31,18 @@ async function PortfolioCatalogBody() {
     return (
       <EmptyState
         title={
-          configured
-            ? "Verified Case Studies Coming Soon"
-            : "Connect Cloudflare D1 to Load CMS Portfolio"
+          configured ? "Selected Case Studies Being Curated" : "Portfolio Temporarily Unavailable"
         }
-        description="ELEVANTE only publishes authentic client work managed through the Admin Portfolio CMS—never fabricated demos. Contact us to request capability walkthroughs tailored to your industry."
+        description="We only publish public case studies with direct client permission—never fabricated mockups. Reach out for a private capability walkthrough tailored to your requirements, or browse our service scopes."
         action={
-          <Button asChild className="bg-brand-gradient text-white hover:opacity-95">
-            <Link href="/contact">Request Capability Walkthrough</Link>
-          </Button>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button asChild className="bg-brand-gradient text-white hover:opacity-95">
+              <Link href="/contact">Request Capability Walkthrough</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/services">Explore Services</Link>
+            </Button>
+          </div>
         }
       />
     );

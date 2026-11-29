@@ -14,6 +14,8 @@ export interface RuntimeCloudflareEnv {
   TURNSTILE_SECRET_KEY?: string;
   TURNSTILE_SECRET?: string;
   TURNSTILE_HOSTNAMES?: string;
+  NEXT_PUBLIC_CF_ANALYTICS_TOKEN?: string;
+  NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?: string;
 }
 
 export async function getOptionalCloudflareEnv(): Promise<RuntimeCloudflareEnv | null> {

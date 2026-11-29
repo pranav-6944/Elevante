@@ -30,6 +30,7 @@ export interface PublicPortfolioCard {
   coverImageUrl: string | null;
   coverImageAlt: string | null;
   isFeatured: boolean;
+  updatedAt?: string;
 }
 
 export interface PublicPortfolioDetail extends PublicPortfolioCard {
@@ -56,6 +57,7 @@ export interface PublicServiceCard {
   thumbnailUrl: string | null;
   thumbnailAlt: string | null;
   isFeatured: boolean;
+  updatedAt?: string;
 }
 
 export interface PublicServiceDetail extends PublicServiceCard {
@@ -276,6 +278,7 @@ export async function getPublishedServices(): Promise<PublicServiceCard[]> {
           thumbnailUrl: thumb?.public_url ?? null,
           thumbnailAlt: thumb?.alt_text ?? svc.title,
           isFeatured: svc.is_featured,
+          updatedAt: svc.updated_at,
         };
       });
   } catch {
@@ -500,6 +503,7 @@ export async function getPublishedPortfolioProjects(): Promise<PublicPortfolioCa
         coverImageUrl: cover?.public_url ?? null,
         coverImageAlt: cover?.alt_text ?? row.title,
         isFeatured: row.is_featured,
+        updatedAt: row.updated_at,
       };
     });
   } catch {

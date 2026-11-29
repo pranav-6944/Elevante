@@ -1,6 +1,8 @@
 export interface PublicEnv {
   NEXT_PUBLIC_SITE_URL: string;
   NEXT_PUBLIC_TURNSTILE_SITE_KEY?: string;
+  NEXT_PUBLIC_CF_ANALYTICS_TOKEN?: string;
+  NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?: string;
 }
 
 export interface ServerEnv {
@@ -25,6 +27,8 @@ export function getPublicEnv(): PublicEnv {
   return {
     NEXT_PUBLIC_SITE_URL: siteUrl,
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: readRuntimeEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY"),
+    NEXT_PUBLIC_CF_ANALYTICS_TOKEN: readRuntimeEnv("NEXT_PUBLIC_CF_ANALYTICS_TOKEN"),
+    NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: readRuntimeEnv("NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION"),
   };
 }
 
