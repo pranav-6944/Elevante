@@ -1,9 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getPublicEnv } from "@/config/env";
 import { requirePermission, requireRole } from "@/lib/auth/guards";
 import { revokeUserSessions } from "@/lib/auth/session";
+import { generateOpaqueToken, sha256Hex } from "@/lib/db/crypto-auth";
 import { execRun, fromBool, normalizeD1Error, queryOne, toBool } from "@/lib/db/d1";
+import { getEmailConfigStatus, sendEmail } from "@/lib/email/resend";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { recordAuditLog } from "@/lib/services/audit.service";
 import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
@@ -268,6 +273,140 @@ export async function upsertPlatformSettingAction(
     revalidatePath("/");
     revalidatePath("/admin/settings");
     return ok({ key: parsed.data.key });
+  } catch (error) {
+    return { ok: false, error: normalizeActionError(error) };
+  }
+}
+
+const testEmailSchema = z.object({
+  recipientEmail: z
+    .string()
+    .trim()
+    .email("Enter a valid recipient email address.")
+    .max(254)
+    .optional()
+    .or(z.literal("")),
+});
+
+export async function testEmailDeliveryAction(rawInput?: {
+  recipientEmail?: string;
+}): Promise<ActionResult<{ id: string | null; recipientEmail: string }>> {
+  try {
+    await requirePermission("settings.manage");
+    const actor = await requireRole(["super_admin"]);
+
+    const parsed = testEmailSchema.safeParse(rawInput ?? {});
+    if (!parsed.success) {
+      return { ok: false, error: normalizeActionError(parsed.error) };
+    }
+
+    await enforceRateLimit({
+      key: `admin_test_email:${actor.id}`,
+      maxRequests: 5,
+      windowSeconds: 600,
+    });
+
+    const emailStatus = await getEmailConfigStatus();
+    if (!emailStatus.apiKeyConfigured || !emailStatus.fromEmailConfigured) {
+      return fail(
+        "CONFIGURATION_ERROR",
+        "RESEND_API_KEY and RESEND_FROM_EMAIL must both be configured before sending a test email."
+      );
+    }
+
+    const recipientEmail =
+      parsed.data.recipientEmail?.trim() || emailStatus.contactNotificationEmail || actor.email;
+
+    const result = await sendEmail({
+      to: recipientEmail,
+      subject: "[ELEVANTE] Live Email Delivery Verification",
+      html: `<p>Live email delivery from <strong>ELEVANTE</strong> is working properly (${emailStatus.fromDomain ?? "configured sender"}).</p>`,
+      text: `Live email delivery from ELEVANTE is working properly (${emailStatus.fromDomain ?? "configured sender"}).`,
+    });
+
+    if (!result.sent) {
+      return fail(
+        "INTERNAL_ERROR",
+        result.error || "Resend did not accept the test email. Check domain verification & key."
+      );
+    }
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: "email_delivery.tested",
+      entityType: "platform_setting",
+      newValues: { recipientEmail, messageId: result.id ?? null } as unknown as Json,
+    });
+
+    return ok({ id: result.id ?? null, recipientEmail });
+  } catch (error) {
+    return { ok: false, error: normalizeActionError(error) };
+  }
+}
+
+export async function generateCustomerRecoveryLinkAction(
+  targetUserId: string
+): Promise<ActionResult<{ recoveryUrl: string; expiresAt: string; email: string }>> {
+  try {
+    await requirePermission("projects.read_all");
+    const actor = await requireRole(["super_admin"]);
+
+    const idCheck = z.string().uuid("Invalid customer identifier.").safeParse(targetUserId);
+    if (!idCheck.success) {
+      return { ok: false, error: normalizeActionError(idCheck.error) };
+    }
+
+    const target = await queryOne<{
+      id: string;
+      email: string;
+      is_active: number | boolean;
+      role_slug: string;
+    }>(
+      `SELECT p.id, p.email, p.is_active, r.slug AS role_slug
+       FROM profiles p
+       JOIN roles r ON r.id = p.role_id
+       WHERE p.id = ?1
+       LIMIT 1`,
+      [idCheck.data]
+    );
+
+    if (!target || target.role_slug !== "customer") {
+      return fail("NOT_FOUND", "Customer account not found.");
+    }
+    if (!toBool(target.is_active)) {
+      return fail(
+        "FORBIDDEN",
+        "Reactivate the customer account before generating a recovery link."
+      );
+    }
+
+    const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
+    const rawToken = generateOpaqueToken(32);
+    const tokenHash = await sha256Hex(rawToken);
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+
+    await execRun(
+      `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
+       VALUES (?1, ?2, ?3, 'password_reset', ?4, ?5)`,
+      [crypto.randomUUID(), tokenHash, target.id, expiresAt, nowIso]
+    );
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: "user.recovery_link_generated",
+      entityType: "profile",
+      entityId: target.id,
+      newValues: { customer_email: target.email, expires_at: expiresAt } as unknown as Json,
+    });
+
+    return ok({
+      recoveryUrl: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(rawToken)}&next=/reset-password`,
+      expiresAt,
+      email: target.email,
+    });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }

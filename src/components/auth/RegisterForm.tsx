@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Loader2, UserPlus } from "lucide-react";
 import { registerAction } from "@/actions/auth.actions";
+import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,9 @@ import { Label } from "@/components/ui/label";
 
 export function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextParam = searchParams.get("next");
+  const safeNext = sanitizeRedirectPath(nextParam, "/dashboard");
   const [serverError, setServerError] = useState<string | null>(null);
 
   const {
@@ -55,7 +59,7 @@ export function RegisterForm() {
       return;
     }
 
-    router.push("/dashboard");
+    router.push(safeNext);
     router.refresh();
   }
 

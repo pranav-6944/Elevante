@@ -24,7 +24,7 @@ import {
   toBool,
 } from "@/lib/db/d1";
 import {
-  isResendConfigured,
+  getEmailConfigStatus,
   sendPasswordResetEmail,
   sendVerificationEmail,
 } from "@/lib/email/resend";
@@ -107,8 +107,9 @@ export async function registerAction(
     const userId = crypto.randomUUID();
     const nowIso = new Date().toISOString();
     const { hash, salt, iterations } = await hashPassword(parsed.data.password);
-    const resendActive = await isResendConfigured();
-    const emailVerifiedAt = resendActive ? null : nowIso;
+    const emailStatus = await getEmailConfigStatus();
+    const requiresEmailVerification = emailStatus.readyForExternalRecipients;
+    const emailVerifiedAt = requiresEmailVerification ? null : nowIso;
 
     const db = await getD1Database();
     const statements: D1PreparedStatement[] = [
@@ -136,7 +137,7 @@ export async function registerAction(
     ];
 
     let verifyUrl: string | null = null;
-    if (resendActive) {
+    if (requiresEmailVerification) {
       const rawToken = generateOpaqueToken(32);
       const tokenHash = await sha256Hex(rawToken);
       const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
@@ -156,11 +157,20 @@ export async function registerAction(
     await db.batch(statements);
 
     if (verifyUrl) {
-      await sendVerificationEmail({
+      const delivery = await sendVerificationEmail({
         recipientEmail: emailNormalized,
         recipientName: parsed.data.fullName.trim(),
         verifyUrl,
       });
+
+      if (!delivery.sent) {
+        // Avoid locking out customers behind an unconfirmed row when email delivery fails.
+        await execRun(`DELETE FROM profiles WHERE id = ?1`, [userId]).catch(() => {});
+        return fail(
+          "INTERNAL_ERROR",
+          "We could not send your verification email right now. Please try again shortly or contact elevante529@gmail.com."
+        );
+      }
 
       return ok({
         email: emailNormalized,
@@ -244,7 +254,7 @@ export async function loginAction(
       return fail("FORBIDDEN", "This account has been deactivated. Contact support.");
     }
 
-    if (!userRow.email_verified_at && (await isResendConfigured())) {
+    if (!userRow.email_verified_at && (await getEmailConfigStatus()).readyForExternalRecipients) {
       return fail(
         "FORBIDDEN",
         "Please verify your email address before signing in. Check your inbox or request a new link."
@@ -289,29 +299,46 @@ export async function forgotPasswordAction(
       windowSeconds: 900,
     });
 
+    const emailStatus = await getEmailConfigStatus();
+    if (!emailStatus.readyForExternalRecipients) {
+      return fail(
+        "CONFIGURATION_ERROR",
+        "Automated password recovery emails are not active yet. Email elevante529@gmail.com from your registered address for manual recovery."
+      );
+    }
+
     const user = await queryOne<{ id: string; full_name: string; is_active: number | boolean }>(
       `SELECT id, full_name, is_active FROM profiles WHERE email = ?1 LIMIT 1`,
       [emailNormalized]
     );
 
-    if (user && toBool(user.is_active) && (await isResendConfigured())) {
+    if (user && toBool(user.is_active)) {
       const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
       const rawToken = generateOpaqueToken(32);
       const tokenHash = await sha256Hex(rawToken);
+      const tokenId = crypto.randomUUID();
       const nowIso = new Date().toISOString();
       const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
 
       await execRun(
         `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
          VALUES (?1, ?2, ?3, 'password_reset', ?4, ?5)`,
-        [crypto.randomUUID(), tokenHash, user.id, expiresAt, nowIso]
+        [tokenId, tokenHash, user.id, expiresAt, nowIso]
       );
 
-      await sendPasswordResetEmail({
+      const delivery = await sendPasswordResetEmail({
         recipientEmail: emailNormalized,
         recipientName: user.full_name,
         resetUrl: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(rawToken)}&next=/reset-password`,
       });
+
+      if (!delivery.sent) {
+        await execRun(`DELETE FROM auth_tokens WHERE id = ?1`, [tokenId]).catch(() => {});
+        return fail(
+          "INTERNAL_ERROR",
+          "We could not deliver the password recovery email right now. Please try again shortly or email elevante529@gmail.com."
+        );
+      }
     }
 
     // Always return generic success to prevent account email enumeration.
@@ -376,6 +403,14 @@ export async function resendVerificationAction(
       windowSeconds: 900,
     });
 
+    const emailStatus = await getEmailConfigStatus();
+    if (!emailStatus.readyForExternalRecipients) {
+      return fail(
+        "CONFIGURATION_ERROR",
+        "Automated verification emails are not enabled yet. You can sign in directly or contact elevante529@gmail.com."
+      );
+    }
+
     const user = await queryOne<{
       id: string;
       full_name: string;
@@ -390,24 +425,33 @@ export async function resendVerificationAction(
       [emailNormalized]
     );
 
-    if (user && toBool(user.is_active) && !user.email_verified_at && (await isResendConfigured())) {
+    if (user && toBool(user.is_active) && !user.email_verified_at) {
       const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
       const rawToken = generateOpaqueToken(32);
       const tokenHash = await sha256Hex(rawToken);
+      const tokenId = crypto.randomUUID();
       const nowIso = new Date().toISOString();
       const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
 
       await execRun(
         `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
          VALUES (?1, ?2, ?3, 'email_verification', ?4, ?5)`,
-        [crypto.randomUUID(), tokenHash, user.id, expiresAt, nowIso]
+        [tokenId, tokenHash, user.id, expiresAt, nowIso]
       );
 
-      await sendVerificationEmail({
+      const delivery = await sendVerificationEmail({
         recipientEmail: emailNormalized,
         recipientName: user.full_name,
         verifyUrl: `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(rawToken)}&next=/dashboard`,
       });
+
+      if (!delivery.sent) {
+        await execRun(`DELETE FROM auth_tokens WHERE id = ?1`, [tokenId]).catch(() => {});
+        return fail(
+          "INTERNAL_ERROR",
+          "Could not dispatch the verification email right now. Please try again shortly."
+        );
+      }
     }
 
     return ok({ sent: true });

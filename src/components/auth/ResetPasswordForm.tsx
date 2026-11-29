@@ -14,7 +14,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function ResetPasswordForm({ title = "Choose a New Password" }: { title?: string }) {
+export function ResetPasswordForm({
+  title = "Choose a New Password",
+  continueHref = "/dashboard",
+}: {
+  title?: string;
+  continueHref?: string;
+}) {
   const router = useRouter();
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -114,7 +120,7 @@ export function ResetPasswordForm({ title = "Choose a New Password" }: { title?:
           </Button>
 
           <p className="text-muted-foreground text-center text-xs">
-            <Link href="/dashboard" className="text-foreground font-semibold hover:underline">
+            <Link href={continueHref} className="text-foreground font-semibold hover:underline">
               Continue to Portal
             </Link>
           </p>

@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { RegisterForm } from "@/components/auth/RegisterForm";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata = buildMetadata({
   title: "Create Account",
@@ -9,5 +11,9 @@ export const metadata = buildMetadata({
 });
 
 export default function RegisterPage() {
-  return <RegisterForm />;
+  return (
+    <Suspense fallback={<Skeleton className="h-[480px] w-full max-w-md rounded-2xl" />}>
+      <RegisterForm />
+    </Suspense>
+  );
 }

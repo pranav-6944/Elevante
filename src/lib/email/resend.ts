@@ -2,6 +2,7 @@ import "server-only";
 import { Resend } from "resend";
 import { getServerEnv } from "@/config/env";
 import { getOptionalCloudflareEnv } from "@/lib/db/d1";
+import { evaluateEmailConfig, type EmailConfigStatus } from "./status";
 import {
   buildDeliverableReleasedEmail,
   buildEnquiryNotificationEmail,
@@ -30,9 +31,14 @@ async function resolveMailConfig() {
   };
 }
 
+export async function getEmailConfigStatus(): Promise<EmailConfigStatus> {
+  const { apiKey, fromEmail, contactNotificationEmail } = await resolveMailConfig();
+  return evaluateEmailConfig({ apiKey, fromEmail, contactNotificationEmail });
+}
+
 export async function isResendConfigured(): Promise<boolean> {
-  const { apiKey, fromEmail } = await resolveMailConfig();
-  return Boolean(apiKey && fromEmail);
+  const status = await getEmailConfigStatus();
+  return status.apiKeyConfigured && status.fromEmailConfigured;
 }
 
 export interface EmailSendOutcome {

@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, Save } from "lucide-react";
-import { upsertPlatformSettingAction } from "@/actions/admin-gov.actions";
+import { Lock, Mail, Save, Send } from "lucide-react";
+import { testEmailDeliveryAction, upsertPlatformSettingAction } from "@/actions/admin-gov.actions";
+import type { EmailConfigStatus } from "@/lib/email/status";
 import type { PlatformSettingRow } from "@/lib/services/admin.service";
 import type { UserRole } from "@/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -18,12 +19,17 @@ import { Textarea } from "@/components/ui/textarea";
 export function SettingsManagerClient({
   actorRole,
   settings,
+  emailStatus,
 }: {
   actorRole: UserRole;
   settings: PlatformSettingRow[];
+  emailStatus: EmailConfigStatus;
 }) {
   const router = useRouter();
   const isSuperAdmin = actorRole === "super_admin";
+
+  const [testRecipient, setTestRecipient] = useState(emailStatus.contactNotificationEmail ?? "");
+  const [testingEmail, setTestingEmail] = useState(false);
 
   const [key, setKey] = useState(settings[0]?.key ?? "agency_profile");
   const [valueJson, setValueJson] = useState(
@@ -66,6 +72,21 @@ export function SettingsManagerClient({
     router.refresh();
   }
 
+  async function handleSendTestEmail() {
+    setTestingEmail(true);
+    setFeedback(null);
+    const res = await testEmailDeliveryAction({ recipientEmail: testRecipient });
+    setTestingEmail(false);
+    if (!res.ok) {
+      setFeedback({ type: "error", message: res.error.message });
+      return;
+    }
+    setFeedback({
+      type: "success",
+      message: `Test email accepted for ${res.data.recipientEmail}${res.data.id ? ` (id: ${res.data.id})` : ""}.`,
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -74,6 +95,72 @@ export function SettingsManagerClient({
         </p>
         <h1 className="text-foreground text-3xl font-bold tracking-tight">Platform Settings</h1>
       </div>
+
+      <Card className="bg-card">
+        <CardHeader className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Mail className="text-secondary size-4" aria-hidden="true" />
+              <span>Email Delivery &amp; Password Recovery</span>
+            </CardTitle>
+            <CardDescription>
+              Customer verification and forgot-password links enable automatically once a verified
+              custom domain sender and mail API key are active.
+            </CardDescription>
+          </div>
+          <Badge variant={emailStatus.readyForExternalRecipients ? "default" : "outline"}>
+            {emailStatus.readyForExternalRecipients
+              ? "Live for Customers"
+              : emailStatus.apiKeyConfigured
+                ? "Sandbox Sender Only"
+                : "API Key Missing"}
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 text-xs sm:grid-cols-3">
+            <div className="bg-background rounded-xl border p-3">
+              <p className="text-muted-foreground">Resend API Key</p>
+              <p className="text-foreground mt-1 font-semibold">
+                {emailStatus.apiKeyConfigured ? "Configured in Secrets" : "Not configured"}
+              </p>
+            </div>
+            <div className="bg-background rounded-xl border p-3">
+              <p className="text-muted-foreground">Sender Domain</p>
+              <p className="text-foreground mt-1 font-mono font-semibold">
+                {emailStatus.fromDomain || "Unset"}
+              </p>
+            </div>
+            <div className="bg-background rounded-xl border p-3">
+              <p className="text-muted-foreground">Agency Notification Inbox</p>
+              <p className="text-foreground mt-1 truncate font-semibold">
+                {emailStatus.contactNotificationEmail || "Unset"}
+              </p>
+            </div>
+          </div>
+
+          {isSuperAdmin ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                type="email"
+                placeholder="Recipient email for delivery check"
+                value={testRecipient}
+                onChange={(e) => setTestRecipient(e.target.value)}
+                disabled={testingEmail}
+                className="sm:max-w-sm"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={testingEmail || !emailStatus.apiKeyConfigured}
+                onClick={handleSendTestEmail}
+              >
+                <Send className="size-4" aria-hidden="true" />
+                <span>{testingEmail ? "Sending..." : "Send Test Email"}</span>
+              </Button>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       {!isSuperAdmin ? (
         <Alert>

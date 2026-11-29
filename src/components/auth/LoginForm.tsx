@@ -39,6 +39,8 @@ export function LoginForm() {
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
+  const registerHref = nextParam ? `/register?next=${encodeURIComponent(nextParam)}` : "/register";
+  const showVerifyHint = serverError?.toLowerCase().includes("verify your email");
 
   async function onSubmit(values: LoginInput) {
     setServerError(null);
@@ -74,7 +76,16 @@ export function LoginForm() {
             <Alert variant="destructive">
               <AlertCircle className="size-4" />
               <AlertTitle>Sign-in issue</AlertTitle>
-              <AlertDescription>{serverError}</AlertDescription>
+              <AlertDescription className="space-y-1.5">
+                <p>{serverError}</p>
+                {showVerifyHint ? (
+                  <p>
+                    <Link href="/verify-email" className="font-semibold underline">
+                      Request a fresh verification link →
+                    </Link>
+                  </p>
+                ) : null}
+              </AlertDescription>
             </Alert>
           ) : null}
 
@@ -135,7 +146,7 @@ export function LoginForm() {
 
           <p className="text-muted-foreground text-center text-xs">
             New to ELEVANTE?{" "}
-            <Link href="/register" className="text-foreground font-semibold hover:underline">
+            <Link href={registerHref} className="text-foreground font-semibold hover:underline">
               Create a client account
             </Link>
           </p>

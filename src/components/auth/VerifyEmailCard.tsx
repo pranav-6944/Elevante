@@ -11,7 +11,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function VerifyEmailCard() {
+export function VerifyEmailCard({
+  emailReady = true,
+  supportEmail = "elevante529@gmail.com",
+}: {
+  emailReady?: boolean;
+  supportEmail?: string;
+}) {
   const searchParams = useSearchParams();
   const initialEmail = searchParams.get("email") ?? "";
   const [email, setEmail] = useState(initialEmail);
@@ -50,44 +56,61 @@ export function VerifyEmailCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {feedback ? (
-          <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
-            {feedback.type === "success" ? (
-              <CheckCircle2 className="text-brand-green size-4" />
-            ) : (
-              <AlertCircle className="size-4" />
-            )}
-            <AlertTitle>{feedback.type === "success" ? "Email Sent" : "Notice"}</AlertTitle>
-            <AlertDescription>{feedback.message}</AlertDescription>
+        {!emailReady ? (
+          <Alert>
+            <AlertCircle className="size-4" />
+            <AlertTitle>Verification Emails Not Active</AlertTitle>
+            <AlertDescription className="text-xs leading-relaxed">
+              Automated email verification is not enabled yet—accounts created now are activated
+              immediately. If you need help signing in, contact{" "}
+              <a href={`mailto:${supportEmail}`} className="font-semibold underline">
+                {supportEmail}
+              </a>
+              .
+            </AlertDescription>
           </Alert>
-        ) : null}
+        ) : (
+          <>
+            {feedback ? (
+              <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
+                {feedback.type === "success" ? (
+                  <CheckCircle2 className="text-brand-green size-4" />
+                ) : (
+                  <AlertCircle className="size-4" />
+                )}
+                <AlertTitle>{feedback.type === "success" ? "Email Sent" : "Notice"}</AlertTitle>
+                <AlertDescription>{feedback.message}</AlertDescription>
+              </Alert>
+            ) : null}
 
-        <form onSubmit={handleResend} className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="verify-email">Account Email</Label>
-            <Input
-              id="verify-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-              required
-            />
-          </div>
-          <Button type="submit" variant="outline" disabled={sending} className="w-full">
-            {sending ? (
-              <>
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                <span>Resending...</span>
-              </>
-            ) : (
-              <span>Resend Verification Email</span>
-            )}
-          </Button>
-        </form>
+            <form onSubmit={handleResend} className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-email">Account Email</Label>
+                <Input
+                  id="verify-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  required
+                />
+              </div>
+              <Button type="submit" variant="outline" disabled={sending} className="w-full">
+                {sending ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    <span>Resending...</span>
+                  </>
+                ) : (
+                  <span>Resend Verification Email</span>
+                )}
+              </Button>
+            </form>
+          </>
+        )}
 
         <p className="text-muted-foreground text-center text-xs">
-          Already confirmed?{" "}
+          Ready to access your account?{" "}
           <Link href="/login" className="text-foreground font-semibold hover:underline">
             Sign in
           </Link>

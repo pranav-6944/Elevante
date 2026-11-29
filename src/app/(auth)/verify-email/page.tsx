@@ -1,7 +1,11 @@
 import { Suspense } from "react";
+import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
+import { getEmailConfigStatus } from "@/lib/email/resend";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { VerifyEmailCard } from "@/components/auth/VerifyEmailCard";
 import { Skeleton } from "@/components/ui/skeleton";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = buildMetadata({
   title: "Verify Email",
@@ -10,10 +14,15 @@ export const metadata = buildMetadata({
   noIndex: true,
 });
 
-export default function VerifyEmailPage() {
+export default async function VerifyEmailPage() {
+  const emailStatus = await getEmailConfigStatus();
+
   return (
     <Suspense fallback={<Skeleton className="h-80 w-full max-w-md rounded-2xl" />}>
-      <VerifyEmailCard />
+      <VerifyEmailCard
+        emailReady={emailStatus.readyForExternalRecipients}
+        supportEmail={AGENCY_CONTACT.email}
+      />
     </Suspense>
   );
 }

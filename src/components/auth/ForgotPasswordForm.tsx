@@ -13,7 +13,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({
+  emailReady = true,
+  supportEmail = "elevante529@gmail.com",
+}: {
+  emailReady?: boolean;
+  supportEmail?: string;
+}) {
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const {
@@ -50,61 +56,97 @@ export function ForgotPasswordForm() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
-          {status ? (
-            <Alert variant={status.type === "error" ? "destructive" : "default"}>
-              {status.type === "success" ? (
-                <CheckCircle2 className="text-brand-green size-4" />
-              ) : (
-                <AlertCircle className="size-4" />
-              )}
-              <AlertTitle>
-                {status.type === "success" ? "Check your inbox" : "Request error"}
-              </AlertTitle>
-              <AlertDescription>{status.message}</AlertDescription>
+        {!emailReady ? (
+          <div className="space-y-4">
+            <Alert>
+              <AlertCircle className="size-4" />
+              <AlertTitle>Manual Recovery Active</AlertTitle>
+              <AlertDescription className="space-y-2 text-xs leading-relaxed">
+                <p>
+                  Automated password reset emails are not active yet. Write to{" "}
+                  <a
+                    href={`mailto:${supportEmail}?subject=Password%20Recovery%20Request`}
+                    className="font-semibold underline"
+                  >
+                    {supportEmail}
+                  </a>{" "}
+                  from your registered email address and our team will issue a one-time recovery
+                  link immediately.
+                </p>
+              </AlertDescription>
             </Alert>
-          ) : null}
 
-          <div className="space-y-2">
-            <Label htmlFor="forgot-email">Email Address</Label>
-            <Input
-              id="forgot-email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@company.com"
-              aria-invalid={Boolean(errors.email)}
-              {...register("email")}
-            />
-            {errors.email ? (
-              <p className="text-destructive text-xs">{errors.email.message}</p>
-            ) : null}
-          </div>
-
-          <Button
-            type="submit"
-            disabled={isSubmitting}
-            className="bg-brand-gradient w-full text-white hover:opacity-95"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                <span>Sending Link...</span>
-              </>
-            ) : (
-              <>
+            <Button asChild variant="outline" className="w-full">
+              <a href={`mailto:${supportEmail}?subject=Password%20Recovery%20Request`}>
                 <Mail className="size-4" aria-hidden="true" />
-                <span>Send Recovery Link</span>
-              </>
-            )}
-          </Button>
+                <span>Email {supportEmail}</span>
+              </a>
+            </Button>
 
-          <p className="text-muted-foreground text-center text-xs">
-            Remembered your password?{" "}
-            <Link href="/login" className="text-foreground font-semibold hover:underline">
-              Return to sign in
-            </Link>
-          </p>
-        </form>
+            <p className="text-muted-foreground text-center text-xs">
+              Remembered your password?{" "}
+              <Link href="/login" className="text-foreground font-semibold hover:underline">
+                Return to sign in
+              </Link>
+            </p>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+            {status ? (
+              <Alert variant={status.type === "error" ? "destructive" : "default"}>
+                {status.type === "success" ? (
+                  <CheckCircle2 className="text-brand-green size-4" />
+                ) : (
+                  <AlertCircle className="size-4" />
+                )}
+                <AlertTitle>
+                  {status.type === "success" ? "Check your inbox" : "Request error"}
+                </AlertTitle>
+                <AlertDescription>{status.message}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="forgot-email">Email Address</Label>
+              <Input
+                id="forgot-email"
+                type="email"
+                autoComplete="email"
+                placeholder="you@company.com"
+                aria-invalid={Boolean(errors.email)}
+                {...register("email")}
+              />
+              {errors.email ? (
+                <p className="text-destructive text-xs">{errors.email.message}</p>
+              ) : null}
+            </div>
+
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="bg-brand-gradient w-full text-white hover:opacity-95"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <span>Sending Link...</span>
+                </>
+              ) : (
+                <>
+                  <Mail className="size-4" aria-hidden="true" />
+                  <span>Send Recovery Link</span>
+                </>
+              )}
+            </Button>
+
+            <p className="text-muted-foreground text-center text-xs">
+              Remembered your password?{" "}
+              <Link href="/login" className="text-foreground font-semibold hover:underline">
+                Return to sign in
+              </Link>
+            </p>
+          </form>
+        )}
       </CardContent>
     </Card>
   );

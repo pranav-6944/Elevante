@@ -13,9 +13,11 @@ export const metadata = buildMetadata({
 });
 
 async function CustomersContent() {
-  await requirePermissionOrRedirect("projects.read_all", { nextPath: "/admin/customers" });
+  const actor = await requirePermissionOrRedirect("projects.read_all", {
+    nextPath: "/admin/customers",
+  });
   const customers = await getAdminCustomers();
-  return <CustomersManager customers={customers} />;
+  return <CustomersManager actorRole={actor.role} customers={customers} />;
 }
 
 export default function AdminCustomersPage() {

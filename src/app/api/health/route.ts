@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { isD1Configured, queryOne, resolveAuthSecret } from "@/lib/db/d1";
+import { getEmailConfigStatus } from "@/lib/email/resend";
 import { getStorageBackendInfo } from "@/lib/storage/blobs";
 
 export async function GET() {
   const d1Bound = await isD1Configured();
   const authSecretConfigured = Boolean(await resolveAuthSecret());
   const storage = await getStorageBackendInfo();
+  const email = await getEmailConfigStatus();
 
   let dbConnected = false;
   let tablesReady = false;
@@ -36,6 +38,12 @@ export async function GET() {
       storage,
       auth: {
         configured: authSecretConfigured,
+      },
+      email: {
+        configured: email.apiKeyConfigured && email.fromEmailConfigured,
+        readyForExternalRecipients: email.readyForExternalRecipients,
+        usingSandboxSender: email.usingSandboxSender,
+        fromDomain: email.fromDomain,
       },
     },
     { status: 200 }
