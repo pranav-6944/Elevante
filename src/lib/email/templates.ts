@@ -244,3 +244,128 @@ export function buildPasswordResetEmail(payload: { recipientName: string; resetU
     text: `Hi ${payload.recipientName},\n\nReset your ELEVANTE password: ${payload.resetUrl}\n`,
   };
 }
+
+export function buildUpiSubmittedEmail(payload: {
+  projectCode: string;
+  projectTitle: string;
+  customerName: string;
+  customerEmail: string;
+  milestoneLabel: string;
+  utrReference: string;
+  amountLabel: string;
+  payerUpiApp: string;
+}) {
+  const safeCode = escapeHtml(payload.projectCode);
+  const safeTitle = escapeHtml(payload.projectTitle);
+  const safeName = escapeHtml(payload.customerName);
+  const safeEmail = escapeHtml(payload.customerEmail);
+  const safeMilestone = escapeHtml(payload.milestoneLabel);
+  const safeUtr = escapeHtml(payload.utrReference);
+  const safeAmount = escapeHtml(payload.amountLabel);
+  const safeApp = escapeHtml(payload.payerUpiApp);
+
+  return {
+    subject: `[ELEVANTE Payment] UPI UTR Submitted — ${payload.projectCode} (${payload.amountLabel})`,
+    html: `
+      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#17264F;">
+        <div style="background:linear-gradient(100deg,#17264F 0%,#245B70 52%,#319C78 100%);padding:20px 24px;border-radius:12px 12px 0 0;color:#ffffff;">
+          <h1 style="margin:0;font-size:18px;">New UPI UTR Pending Verification</h1>
+          <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${safeCode} — ${safeTitle}</p>
+        </div>
+        <div style="border:1px solid #d8ddd6;border-top:none;padding:24px;border-radius:0 0 12px 12px;background:#ffffff;">
+          <p><strong>Client:</strong> ${safeName} (${safeEmail})</p>
+          <p><strong>Milestone:</strong> ${safeMilestone}</p>
+          <p><strong>Amount:</strong> ${safeAmount}</p>
+          <p><strong>UTR / Reference:</strong> <code>${safeUtr}</code> (${safeApp})</p>
+          <p style="font-size:13px;color:#52617a;">Review in Admin → Quotations or Project Detail to verify and issue the official receipt.</p>
+        </div>
+      </div>
+    `.trim(),
+    text: `UPI UTR submitted for ${payload.projectCode} (${payload.amountLabel}) by ${payload.customerName}: UTR ${payload.utrReference} via ${payload.payerUpiApp}`,
+  };
+}
+
+export function buildUpiVerifiedEmail(payload: {
+  recipientName: string;
+  projectCode: string;
+  projectTitle: string;
+  milestoneLabel: string;
+  amountLabel: string;
+  utrReference: string;
+  verified: boolean;
+  receiptNumber?: string | null;
+  note?: string | null;
+}) {
+  const safeName = escapeHtml(payload.recipientName);
+  const safeCode = escapeHtml(payload.projectCode);
+  const safeTitle = escapeHtml(payload.projectTitle);
+  const safeMilestone = escapeHtml(payload.milestoneLabel);
+  const safeAmount = escapeHtml(payload.amountLabel);
+  const safeUtr = escapeHtml(payload.utrReference);
+  const safeReceipt = payload.receiptNumber ? escapeHtml(payload.receiptNumber) : null;
+  const safeNote = payload.note ? escapeHtml(payload.note) : null;
+
+  return {
+    subject: payload.verified
+      ? `[ELEVANTE] Payment Receipt ${payload.receiptNumber ?? ""} Confirmed — ${payload.projectCode}`.trim()
+      : `[ELEVANTE] Action Needed: UPI Reference Update (${payload.projectCode})`,
+    html: `
+      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#17264F;">
+        <div style="background:linear-gradient(100deg,#17264F 0%,#245B70 52%,#319C78 100%);padding:20px 24px;border-radius:12px 12px 0 0;color:#ffffff;">
+          <h1 style="margin:0;font-size:18px;">${payload.verified ? "UPI Payment Verified" : "UPI Reference Needs Attention"}</h1>
+          <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${safeCode} · ${safeTitle}</p>
+        </div>
+        <div style="border:1px solid #d8ddd6;border-top:none;padding:24px;border-radius:0 0 12px 12px;background:#ffffff;">
+          <p>Hi ${safeName},</p>
+          ${
+            payload.verified
+              ? `<p style="line-height:1.6;">Your UPI payment of <strong>${safeAmount}</strong> for <strong>${safeMilestone}</strong> (UTR <code>${safeUtr}</code>) has been verified.</p>
+                 ${safeReceipt ? `<p><strong>Receipt Number:</strong> ${safeReceipt}</p>` : ""}
+                 <p style="font-size:13px;color:#52617a;">You can download your official payment receipt anytime inside the ELEVANTE Client Portal.</p>`
+              : `<p style="line-height:1.6;">We could not match UTR <code>${safeUtr}</code> for <strong>${safeMilestone}</strong> (${safeAmount}). Please check and resubmit inside your Client Portal.</p>
+                 ${safeNote ? `<p><strong>Reason:</strong> ${safeNote}</p>` : ""}`
+          }
+        </div>
+      </div>
+    `.trim(),
+    text: payload.verified
+      ? `Hi ${payload.recipientName}, your UPI payment (${payload.amountLabel}, UTR ${payload.utrReference}) for ${payload.projectCode} is verified. Receipt: ${payload.receiptNumber ?? "Ready in portal"}.`
+      : `Hi ${payload.recipientName}, please recheck UTR ${payload.utrReference} for ${payload.projectCode}: ${payload.note ?? ""}`,
+  };
+}
+
+export function buildEnquiryConvertedEmail(payload: {
+  recipientName: string;
+  projectCode: string;
+  projectTitle: string;
+  serviceTitle: string;
+  setupUrl?: string | null;
+  portalUrl: string;
+}) {
+  const safeName = escapeHtml(payload.recipientName);
+  const safeCode = escapeHtml(payload.projectCode);
+  const safeTitle = escapeHtml(payload.projectTitle);
+  const safeService = escapeHtml(payload.serviceTitle);
+  const ctaUrl = escapeHtml(payload.setupUrl || payload.portalUrl);
+
+  return {
+    subject: `[ELEVANTE] Your Enquiry Is Now Project ${payload.projectCode}`,
+    html: `
+      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#17264F;">
+        <div style="background:linear-gradient(100deg,#17264F 0%,#245B70 52%,#319C78 100%);padding:20px 24px;border-radius:12px 12px 0 0;color:#ffffff;">
+          <h1 style="margin:0;font-size:18px;">Project Workspace Ready</h1>
+          <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${safeCode} · ${safeService}</p>
+        </div>
+        <div style="border:1px solid #d8ddd6;border-top:none;padding:24px;border-radius:0 0 12px 12px;background:#ffffff;">
+          <p>Hi ${safeName},</p>
+          <p style="line-height:1.6;">We have reviewed your enquiry and created project workspace <strong>${safeCode} — ${safeTitle}</strong> inside the ELEVANTE Client Portal.</p>
+          <p style="margin:24px 0;">
+            <a href="${ctaUrl}" style="background:#319C78;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">${payload.setupUrl ? "Set Password & Access Project" : "Open Project Workspace"}</a>
+          </p>
+          <p style="font-size:12px;color:#52617a;">${payload.setupUrl ? "Choose your password once via the secure link above (valid 7 days) to track progress, quotations, payments, and deliverables." : "Sign in to your portal to track status, review your quotation, and communicate directly with our team."}</p>
+        </div>
+      </div>
+    `.trim(),
+    text: `Hi ${payload.recipientName}, your enquiry is now project ${payload.projectCode} (${payload.projectTitle}). Access it here: ${payload.setupUrl || payload.portalUrl}`,
+  };
+}

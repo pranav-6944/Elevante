@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, CheckCircle2, Loader2, Send } from "lucide-react";
-import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
+import { AGENCY_CONTACT, CAPABILITIES } from "@/lib/content/public-defaults";
 import { contactEnquirySchema, type ContactEnquiryInput } from "@/lib/validations/enquiry";
 import { ScrambleText } from "@/components/common/ScrambleText";
 import { ServiceAreaDropdown } from "@/components/marketing/ServiceAreaDropdown";
@@ -24,6 +25,15 @@ interface ContactApiResponse {
 }
 
 export function ContactForm() {
+  const searchParams = useSearchParams();
+  const requestedServiceParam = searchParams.get("service")?.trim() ?? "";
+  const matchedCapabilityTitle =
+    CAPABILITIES.find(
+      (cap) =>
+        cap.title.toLowerCase() === requestedServiceParam.toLowerCase() ||
+        cap.id.toLowerCase() === requestedServiceParam.toLowerCase()
+    )?.title ?? requestedServiceParam.slice(0, 120);
+
   const [serverFeedback, setServerFeedback] = useState<{
     type: "success" | "notice" | "error";
     title: string;
@@ -45,12 +55,18 @@ export function ContactForm() {
       email: "",
       phone: "",
       company: "",
-      serviceInterest: "",
+      serviceInterest: matchedCapabilityTitle,
       subject: "",
       message: "",
       website: "",
     },
   });
+
+  useEffect(() => {
+    if (matchedCapabilityTitle) {
+      setValue("serviceInterest", matchedCapabilityTitle);
+    }
+  }, [matchedCapabilityTitle, setValue]);
 
   const serviceInterestValue = useWatch({ control, name: "serviceInterest" }) ?? "";
 

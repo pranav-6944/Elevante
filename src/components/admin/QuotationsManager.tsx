@@ -4,8 +4,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Receipt, Send, Trash2 } from "lucide-react";
 import { upsertQuotationAction } from "@/actions/admin-ops.actions";
-import type { AdminProjectListItem, AdminQuotationItemRecord } from "@/lib/services/admin.service";
+import type {
+  AdminPaymentRecord,
+  AdminProjectListItem,
+  AdminQuotationItemRecord,
+} from "@/lib/services/admin.service";
 import { formatMoneyMinor, formatShortDate } from "@/lib/utils/format";
+import { AdminPaymentsReview } from "@/components/admin/AdminPaymentsReview";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,10 +36,12 @@ interface DraftItemRow {
 export function QuotationsManager({
   quotations,
   projects,
+  payments = [],
   initialProjectId,
 }: {
   quotations: AdminQuotationItemRecord[];
   projects: AdminProjectListItem[];
+  payments?: AdminPaymentRecord[];
   initialProjectId?: string;
 }) {
   const router = useRouter();
@@ -52,7 +59,7 @@ export function QuotationsManager({
   const [estimatedDuration, setEstimatedDuration] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [terms, setTerms] = useState(
-    "Work begins after quotation acceptance. Digital milestone settlements are accepted via verified UPI (7822099005-2@ybl); Cash on Delivery is not supported. Final deliverables are shared in the ELEVANTE Client Portal."
+    "Work begins after quotation acceptance and 50% advance settlement. Digital milestone settlements (50% advance, 50% upon completed project submission) are accepted via verified UPI inside the ELEVANTE Client Portal; Cash on Delivery is not supported."
   );
   const [items, setItems] = useState<DraftItemRow[]>([
     { title: "Core Engineering & Delivery", description: "", quantity: 1, unitPriceMajor: "25000" },
@@ -426,7 +433,8 @@ export function QuotationsManager({
             </CardContent>
           </Card>
 
-          <div className="space-y-3">
+          <div className="space-y-4">
+            <AdminPaymentsReview payments={payments} compact />
             {quotations.length === 0 ? (
               <Card className="bg-card text-muted-foreground border-dashed p-10 text-center text-sm">
                 No quotations created yet.

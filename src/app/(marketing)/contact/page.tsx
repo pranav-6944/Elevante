@@ -1,10 +1,11 @@
+import { Suspense } from "react";
 import { Clock, Mail, MapPin, ShieldCheck, Sparkles } from "lucide-react";
 import { getPublicEnv } from "@/config/env";
 import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
 import { ContactForm } from "@/components/marketing/ContactForm";
 import { CopyEmailButton } from "@/components/marketing/CopyEmailButton";
-import { UpiPaymentCard } from "@/components/payments/UpiPaymentCard";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata = buildMetadata({
   title: "Contact",
@@ -66,7 +67,9 @@ export default function ContactPage() {
 
         {/* Main 2-Column Layout */}
         <div className="grid items-start gap-8 lg:grid-cols-[1.22fr_0.78fr]">
-          <ContactForm />
+          <Suspense fallback={<Skeleton className="h-[520px] w-full rounded-2xl" />}>
+            <ContactForm />
+          </Suspense>
 
           <div className="space-y-5">
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-[#091527] px-3.5 py-1 text-[11px] font-bold tracking-[0.14em] text-emerald-300 uppercase shadow-sm">
@@ -130,7 +133,7 @@ export default function ContactPage() {
               </div>
             </div>
 
-            {/* Mint Glass Confidentiality Card */}
+            {/* Mint Glass Confidentiality & No-Account Card */}
             <div className="rounded-2xl border border-[#bde3d4] bg-gradient-to-br from-white via-[#f3fbf7] to-[#e2f4ed] p-6 shadow-xs">
               <div className="flex items-start gap-3.5">
                 <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-sm">
@@ -138,20 +141,18 @@ export default function ContactPage() {
                 </span>
                 <div className="space-y-1.5">
                   <h2 className="font-heading text-base font-bold text-[#17264F]">
-                    Quotation-First Confidentiality
+                    No Account Needed &amp; Protected 50/50 Billing
                   </h2>
                   <p className="text-muted-foreground text-sm leading-relaxed">
-                    Your enquiry details are used strictly to assess scope and prepare an accurate
-                    project proposal. No spam, no third-party data sharing.
+                    Message us freely before creating an account to ask questions, verify scope, or
+                    build trust. Once approved, projects follow a 50% advance / 50% on-delivery
+                    schedule via private UPI inside your Client Portal.
                   </p>
                 </div>
               </div>
             </div>
           </div>
         </div>
-
-        {/* Verified UPI Payment Showcase */}
-        <UpiPaymentCard variant="showcase" />
       </div>
     </div>
   );

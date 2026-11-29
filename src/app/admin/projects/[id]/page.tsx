@@ -10,6 +10,7 @@ import { getAdminProjectDetail } from "@/lib/services/admin.service";
 import { getStorageBackendInfo } from "@/lib/storage/blobs";
 import { formatFileSize, formatMoneyMinor, formatShortDate } from "@/lib/utils/format";
 import { AdminDeliverablesManager } from "@/components/admin/AdminDeliverablesManager";
+import { AdminPaymentsReview } from "@/components/admin/AdminPaymentsReview";
 import { AdminProjectControls } from "@/components/admin/AdminProjectControls";
 import { ProjectStatusBadge } from "@/components/portal/ProjectStatusBadge";
 import { ProjectMessagesPanel } from "@/components/workflow/ProjectMessagesPanel";
@@ -52,6 +53,7 @@ async function AdminProjectDetailBody({ params }: { params: Promise<{ id: string
     files,
     deliverables,
     quotations,
+    payments,
     messages,
     statusHistory,
     staffOptions,
@@ -208,6 +210,10 @@ async function AdminProjectDetailBody({ params }: { params: Promise<{ id: string
               )}
             </CardContent>
           </Card>
+
+          {fullAdmin ? <AdminPaymentsReview payments={payments} compact /> : null}
+
+          {fullAdmin ? <AdminPaymentsReview payments={payments} compact /> : null}
 
           <Card className="bg-card">
             <CardHeader>

@@ -18,4 +18,3 @@ test("resolveUploadLimits enforces consistent 10 MB / 25 MB caps in D1 fallback 
   assert.equal(r2.publicMediaMaxLabel, "50 MB");
   assert.equal(r2.deliverableMaxLabel, "90 MB");
 });
-

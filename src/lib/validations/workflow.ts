@@ -76,6 +76,55 @@ export const deliverableVisibilitySchema = z.object({
   isCustomerAccessible: z.boolean(),
 });
 
+export const PAYER_UPI_APPS = [
+  "PhonePe",
+  "Google Pay",
+  "Paytm",
+  "BHIM UPI",
+  "Other UPI App",
+] as const;
+
+export const upiUtrSubmissionSchema = z.object({
+  projectId: z.string().uuid("Invalid project identifier."),
+  quotationId: z.string().uuid("Invalid quotation identifier."),
+  milestone: z.enum(["advance_50", "final_50"]),
+  utrReference: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase().replace(/\s+/g, ""))
+    .refine(
+      (v) => /^[A-Z0-9]{8,40}$/.test(v),
+      "Enter a valid 8–40 character UPI UTR / transaction reference (letters & digits only)."
+    ),
+  payerUpiApp: z.enum(PAYER_UPI_APPS).default("PhonePe"),
+  note: z
+    .string()
+    .trim()
+    .max(300, "Note must be 300 characters or fewer.")
+    .optional()
+    .or(z.literal("")),
+});
+
+export type UpiUtrSubmissionInput = z.infer<typeof upiUtrSubmissionSchema>;
+
+export const adminVerifyPaymentSchema = z
+  .object({
+    paymentId: z.string().uuid("Invalid payment identifier."),
+    decision: z.enum(["paid", "failed"]),
+    note: z.string().trim().max(500).optional().or(z.literal("")),
+  })
+  .superRefine((val, ctx) => {
+    if (val.decision === "failed" && (!val.note || val.note.trim().length < 5)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["note"],
+        message: "Provide a short reason (at least 5 characters) when rejecting a UTR submission.",
+      });
+    }
+  });
+
+export type AdminVerifyPaymentInput = z.infer<typeof adminVerifyPaymentSchema>;
+
 export function validateDeliverableFileMeta({
   name,
   type,

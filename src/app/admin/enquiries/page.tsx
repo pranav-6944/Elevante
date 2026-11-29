@@ -14,8 +14,8 @@ export const metadata = buildMetadata({
 
 async function EnquiriesContent() {
   await requirePermissionOrRedirect("enquiries.manage", { nextPath: "/admin/enquiries" });
-  const { enquiries, staffOptions } = await getAdminEnquiriesData();
-  return <EnquiriesManager enquiries={enquiries} staffOptions={staffOptions} />;
+  const { enquiries, staffOptions, services } = await getAdminEnquiriesData();
+  return <EnquiriesManager enquiries={enquiries} staffOptions={staffOptions} services={services} />;
 }
 
 export default function AdminEnquiriesPage() {

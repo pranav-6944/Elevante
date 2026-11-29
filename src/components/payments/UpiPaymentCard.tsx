@@ -9,6 +9,7 @@ interface UpiPaymentCardProps {
   amountMinor?: number | null;
   currency?: string | null;
   referenceLabel?: string | null;
+  headline?: string | null;
   variant?: "showcase" | "compact";
 }
 
@@ -16,6 +17,7 @@ export function UpiPaymentCard({
   amountMinor,
   currency = "INR",
   referenceLabel,
+  headline,
   variant = "showcase",
 }: UpiPaymentCardProps) {
   const [copied, setCopied] = useState(false);
@@ -96,7 +98,7 @@ export function UpiPaymentCard({
                 isCompact ? "text-lg" : "text-2xl sm:text-[1.65rem]"
               }`}
             >
-              Scan &amp; Pay Securely via UPI
+              {headline || "Scan & Pay Securely via UPI"}
             </h3>
             <p className="max-w-xl text-xs leading-relaxed text-slate-200/85 sm:text-sm">
               {UPI_PAYMENT_CONFIG.policySummary}
@@ -171,7 +173,7 @@ export function UpiPaymentCard({
             </div>
             <span className="inline-flex items-center gap-1 text-emerald-300/95">
               <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Share UTR / screenshot in Portal Messages</span>
+              <span>Submit UTR reference below after paying</span>
             </span>
           </div>
           <span className="sr-only" aria-live="polite">

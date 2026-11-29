@@ -69,8 +69,8 @@ export async function execRun(sql: string, params: ReadonlyArray<unknown> = []):
 }
 
 export async function nextSequenceCode(
-  sequenceName: "project_code" | "quote_number",
-  prefix: "ELV" | "QT"
+  sequenceName: "project_code" | "quote_number" | "receipt_number",
+  prefix: "ELV" | "QT" | "RCP"
 ): Promise<string> {
   const db = await getD1Database();
   const row = await db

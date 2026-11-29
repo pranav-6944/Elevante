@@ -45,4 +45,3 @@ export function resolveUploadLimits(r2Bound = false): UploadLimits {
     deliverableMaxLabel: formatMegabyteLimit(deliverableMaxBytes),
   };
 }
-

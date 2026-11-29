@@ -173,6 +173,12 @@ export function RegisterForm() {
               Sign in
             </Link>
           </p>
+          <p className="text-muted-foreground text-center text-xs">
+            Have questions before creating an account?{" "}
+            <Link href="/contact" className="text-secondary font-medium hover:underline">
+              Contact ELEVANTE directly →
+            </Link>
+          </p>
         </form>
       </CardContent>
     </Card>

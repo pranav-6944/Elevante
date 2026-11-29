@@ -5,11 +5,14 @@ import { getOptionalCloudflareEnv } from "@/lib/db/d1";
 import { evaluateEmailConfig, type EmailConfigStatus } from "./status";
 import {
   buildDeliverableReleasedEmail,
+  buildEnquiryConvertedEmail,
   buildEnquiryNotificationEmail,
   buildPasswordResetEmail,
   buildProjectMessageEmail,
   buildProjectSubmittedEmail,
   buildQuotationResponseEmail,
+  buildUpiSubmittedEmail,
+  buildUpiVerifiedEmail,
   buildVerificationEmail,
   type EnquiryEmailPayload,
   type ProjectSubmittedEmailPayload,
@@ -215,6 +218,69 @@ export async function sendPasswordResetEmail(params: {
   resetUrl: string;
 }) {
   const content = buildPasswordResetEmail(params);
+  return sendEmail({
+    to: params.recipientEmail,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
+  });
+}
+
+export async function sendUpiSubmittedEmail(params: {
+  projectCode: string;
+  projectTitle: string;
+  customerName: string;
+  customerEmail: string;
+  milestoneLabel: string;
+  utrReference: string;
+  amountLabel: string;
+  payerUpiApp: string;
+}) {
+  const { contactNotificationEmail } = await resolveMailConfig();
+  if (!contactNotificationEmail) {
+    return { sent: false, skipped: true };
+  }
+  const content = buildUpiSubmittedEmail(params);
+  return sendEmail({
+    to: contactNotificationEmail,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
+    replyTo: params.customerEmail,
+  });
+}
+
+export async function sendUpiVerifiedEmail(params: {
+  recipientEmail: string;
+  recipientName: string;
+  projectCode: string;
+  projectTitle: string;
+  milestoneLabel: string;
+  amountLabel: string;
+  utrReference: string;
+  verified: boolean;
+  receiptNumber?: string | null;
+  note?: string | null;
+}) {
+  const content = buildUpiVerifiedEmail(params);
+  return sendEmail({
+    to: params.recipientEmail,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
+  });
+}
+
+export async function sendEnquiryConvertedEmail(params: {
+  recipientEmail: string;
+  recipientName: string;
+  projectCode: string;
+  projectTitle: string;
+  serviceTitle: string;
+  setupUrl?: string | null;
+  portalUrl: string;
+}) {
+  const content = buildEnquiryConvertedEmail(params);
   return sendEmail({
     to: params.recipientEmail,
     subject: content.subject,

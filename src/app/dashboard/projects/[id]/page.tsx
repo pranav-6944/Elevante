@@ -13,15 +13,16 @@ import {
 import { z } from "zod";
 import { requireAuthOrRedirect } from "@/lib/auth/guards";
 import { buildMetadata } from "@/lib/seo/metadata";
+import { resolveMilestoneSchedule } from "@/lib/payments/milestones";
 import { getCustomerProjectDetail } from "@/lib/services/portal.service";
 import { getStorageBackendInfo } from "@/lib/storage/blobs";
 import { formatFileSize, formatMoneyMinor, formatShortDate } from "@/lib/utils/format";
 import { PROJECT_STATUS_META } from "@/lib/validations/projects";
 import { EmptyState } from "@/components/common/EmptyState";
+import { MilestonePaymentsPanel } from "@/components/portal/MilestonePaymentsPanel";
 import { ProjectAttachmentUploader } from "@/components/portal/ProjectAttachmentUploader";
 import { ProjectStatusBadge } from "@/components/portal/ProjectStatusBadge";
 import { QuotationResponseActions } from "@/components/portal/QuotationResponseActions";
-import { UpiPaymentCard } from "@/components/payments/UpiPaymentCard";
 import { ProjectMessagesPanel } from "@/components/workflow/ProjectMessagesPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,7 +67,15 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
     notFound();
   }
 
-  const { project, responses, statusHistory, files, deliverables, quotations, messages } = detail;
+  const { project, responses, statusHistory, files, deliverables, quotations, payments, messages } =
+    detail;
+  const acceptedQuotation = quotations.find((q) => q.status === "accepted") ?? null;
+  const paymentSchedule = resolveMilestoneSchedule({
+    projectStatus: project.status,
+    acceptedQuotation,
+    payments,
+  });
+  const activePaymentDue = paymentSchedule.advance.canShowQr || paymentSchedule.final.canShowQr;
 
   return (
     <div className="space-y-8">
@@ -127,7 +136,25 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
         </div>
       </div>
 
-      <Tabs defaultValue="brief" className="space-y-6">
+      {activePaymentDue ? (
+        <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 p-4 text-sm">
+          <div>
+            <p className="text-foreground font-semibold">
+              {paymentSchedule.advance.canShowQr
+                ? "Step Next: 50% Advance UPI Payment Unlocked"
+                : "Step Next: Remaining 50% Balance Unlocked"}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              {paymentSchedule.advance.canShowQr
+                ? "Scan the UPI QR under Quotations & Payments and submit your 12-digit UTR to kick off project execution."
+                : "Your completed work has been submitted for review. Pay the remaining 50% via UPI below to receive full release and your final receipt."}
+            </p>
+          </div>
+          <Badge className="bg-emerald-600 text-white">Action Required</Badge>
+        </div>
+      ) : null}
+
+      <Tabs defaultValue={activePaymentDue ? "quotations" : "brief"} className="space-y-6">
         <TabsList className="flex flex-wrap justify-start gap-1">
           <TabsTrigger value="brief" className="gap-1.5">
             <FileText className="size-3.5" aria-hidden="true" />
@@ -143,7 +170,10 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
           </TabsTrigger>
           <TabsTrigger value="quotations" className="gap-1.5">
             <Receipt className="size-3.5" aria-hidden="true" />
-            Quotations ({quotations.length})
+            Quotations &amp; Payments ({quotations.length})
+            {activePaymentDue ? (
+              <span className="bg-brand-green ml-1 inline-block size-2 rounded-full" />
+            ) : null}
           </TabsTrigger>
           <TabsTrigger value="messages" className="gap-1.5">
             <MessageSquare className="size-3.5" aria-hidden="true" />
@@ -324,7 +354,15 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
           </Card>
         </TabsContent>
 
-        <TabsContent value="quotations">
+        <TabsContent value="quotations" className="space-y-6">
+          <MilestonePaymentsPanel
+            projectId={project.id}
+            projectCode={project.project_code}
+            projectStatus={project.status}
+            acceptedQuotation={acceptedQuotation}
+            payments={payments}
+          />
+
           {quotations.length === 0 ? (
             <EmptyState
               title="No Quotations Issued Yet"
@@ -399,15 +437,6 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
                         </p>
                         <p className="text-foreground mt-1 leading-relaxed">{quote.terms}</p>
                       </div>
-                    ) : null}
-
-                    {quote.status !== "declined" && quote.status !== "expired" ? (
-                      <UpiPaymentCard
-                        variant="compact"
-                        amountMinor={quote.total_minor}
-                        currency={quote.currency}
-                        referenceLabel={`${quote.quote_number} · ${project.project_code}`}
-                      />
                     ) : null}
                   </CardContent>
                 </Card>

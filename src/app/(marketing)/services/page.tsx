@@ -55,7 +55,7 @@ export default async function ServicesPage() {
         />
         <Button asChild className="bg-brand-gradient shrink-0 text-white hover:opacity-95">
           <Link href="/contact" className="inline-flex items-center gap-2">
-            <span>Request Custom Scope</span>
+            <span>Ask Questions or Request Scope (No Sign-Up)</span>
             <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
         </Button>

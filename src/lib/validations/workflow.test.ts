@@ -3,12 +3,15 @@ import test from "node:test";
 import { validateDynamicBriefSubmission } from "./dynamic-form.ts";
 import { calculateQuotationTotals } from "./admin.ts";
 import { canUserAccessProject, canUserDownloadFile, validateAttachmentMeta } from "./projects.ts";
+import { buildPaymentReceiptHtml } from "../payments/receipt.ts";
 import {
+  adminVerifyPaymentSchema,
   buildDeliverableStoragePath,
   canCustomerRespondToQuotation,
   customerQuotationResponseSchema,
   getNextProjectStatusAfterMessage,
   MAX_DELIVERABLE_BYTES,
+  upiUtrSubmissionSchema,
   validateDeliverableFileMeta,
   validateMessageAuthorization,
 } from "./workflow.ts";
@@ -218,4 +221,69 @@ test("14-step project lifecycle enforces state, permission, internal-note, and d
     }),
     false
   );
+});
+
+test("UPI UTR submission, admin verification, and receipt HTML escaping validate trust boundaries", () => {
+  const validUtr = upiUtrSubmissionSchema.safeParse({
+    projectId: "11111111-1111-4111-8111-111111111111",
+    quotationId: "22222222-2222-4222-8222-222222222222",
+    milestone: "advance_50",
+    utrReference: " 4123 4567 abcd ",
+    payerUpiApp: "Google Pay",
+    note: "Paid advance",
+  });
+  assert.equal(validUtr.success, true);
+  if (validUtr.success) {
+    assert.equal(validUtr.data.utrReference, "41234567ABCD");
+  }
+
+  assert.equal(
+    upiUtrSubmissionSchema.safeParse({
+      projectId: "11111111-1111-4111-8111-111111111111",
+      quotationId: "22222222-2222-4222-8222-222222222222",
+      milestone: "advance_50",
+      utrReference: "123",
+    }).success,
+    false
+  );
+
+  // Rejecting UTR must explain reason
+  assert.equal(
+    adminVerifyPaymentSchema.safeParse({
+      paymentId: "33333333-3333-4333-8333-333333333333",
+      decision: "failed",
+      note: "no",
+    }).success,
+    false
+  );
+  assert.equal(
+    adminVerifyPaymentSchema.safeParse({
+      paymentId: "33333333-3333-4333-8333-333333333333",
+      decision: "paid",
+      note: "",
+    }).success,
+    true
+  );
+
+  const html = buildPaymentReceiptHtml({
+    receiptNumber: "RCP-1001",
+    projectCode: "ELV-1001",
+    projectTitle: "<script>alert(1)</script> App",
+    quoteNumber: "QT-1001",
+    milestoneLabel: "Advance Payment (50%)",
+    customerName: "Aarav",
+    customerEmail: "aarav@example.com",
+    customerCompany: "Acme",
+    utrReference: "412345678901",
+    payerUpiApp: "PhonePe",
+    amountMinor: 1250000,
+    currency: "INR",
+    totalQuotationMinor: 2500000,
+    paidAt: "2026-11-29T06:00:00Z",
+    agencyEmail: "elevante529@gmail.com",
+    siteUrl: "https://elevantes.com",
+  });
+  assert.equal(html.includes("<script>alert(1)</script>"), false);
+  assert.equal(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), true);
+  assert.equal(html.includes("RCP-1001"), true);
 });

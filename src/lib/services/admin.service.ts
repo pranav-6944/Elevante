@@ -2,7 +2,8 @@ import "server-only";
 import type { AuthProfile } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
 import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
-import { mapProjectRequestRow } from "@/lib/services/portal.service";
+import type { ProjectPaymentRecord } from "@/lib/payments/milestones";
+import { mapPaymentRecordRow, mapProjectRequestRow } from "@/lib/services/portal.service";
 import type { UserRole } from "@/types";
 import type { Database, FormFieldType, Json } from "@/types/database";
 
@@ -38,6 +39,24 @@ export interface AdminQuotationItemRecord extends QuotationRow {
   projectTitle: string;
   customerName: string;
   items: QuotationItemRow[];
+}
+
+export interface AdminPaymentRecord extends ProjectPaymentRecord {
+  projectCode: string;
+  projectTitle: string;
+  customerName: string;
+  customerEmail: string;
+  quoteNumber: string | null;
+}
+
+export interface AdminEnquiryWithLink extends EnquiryRow {
+  convertedProjectCode: string | null;
+}
+
+export interface AdminEnquiryServiceOption {
+  id: string;
+  title: string;
+  slug: string;
 }
 
 export interface AdminOverviewData {
@@ -203,6 +222,7 @@ export async function getAdminProjectDetail(actor: AuthProfile, projectId: strin
     files,
     rawDeliverables,
     quotations,
+    rawPayments,
     rawMessages,
     statusHistory,
     staffOptions,
@@ -235,6 +255,10 @@ export async function getAdminProjectDetail(actor: AuthProfile, projectId: strin
     queryAll<QuotationRow>(`SELECT * FROM quotations WHERE project_id = ?1 ORDER BY version DESC`, [
       project.id,
     ]),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM payment_records WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
     queryAll<Record<string, unknown>>(
       `SELECT * FROM project_messages WHERE project_id = ?1 ORDER BY created_at ASC`,
       [project.id]
@@ -279,6 +303,7 @@ export async function getAdminProjectDetail(actor: AuthProfile, projectId: strin
       created_at: String(row.created_at),
     })),
     quotations,
+    payments: rawPayments.map(mapPaymentRecordRow),
     messages: rawMessages.map((row) => ({
       id: String(row.id),
       project_id: String(row.project_id),
@@ -393,37 +418,55 @@ export async function getAdminCustomers(): Promise<AdminCustomerRecord[]> {
 }
 
 export async function getAdminEnquiriesData(): Promise<{
-  enquiries: EnquiryRow[];
+  enquiries: AdminEnquiryWithLink[];
   staffOptions: Array<{ id: string; fullName: string; roleSlug: UserRole }>;
+  services: AdminEnquiryServiceOption[];
 }> {
-  if (!(await isD1Configured())) return { enquiries: [], staffOptions: [] };
+  if (!(await isD1Configured())) return { enquiries: [], staffOptions: [], services: [] };
 
-  const [enquiries, staffOptions] = await Promise.all([
+  const [enquiries, staffOptions, services, convertedProjects] = await Promise.all([
     queryAll<EnquiryRow>(`SELECT * FROM enquiries ORDER BY created_at DESC`),
     getStaffAssigneeOptions(),
+    queryAll<AdminEnquiryServiceOption>(
+      `SELECT id, title, slug FROM services WHERE is_published = 1 AND deleted_at IS NULL ORDER BY display_order ASC`
+    ),
+    queryAll<{ id: string; project_code: string }>(`SELECT id, project_code FROM project_requests`),
   ]);
 
-  return { enquiries, staffOptions };
+  const codeMap = new Map(convertedProjects.map((p) => [p.id, p.project_code]));
+  return {
+    enquiries: enquiries.map((enq) => ({
+      ...enq,
+      convertedProjectCode: enq.converted_project_id
+        ? (codeMap.get(enq.converted_project_id) ?? null)
+        : null,
+    })),
+    staffOptions,
+    services,
+  };
 }
 
 export async function getAdminQuotationsData(): Promise<{
   quotations: AdminQuotationItemRecord[];
   projects: AdminProjectListItem[];
+  payments: AdminPaymentRecord[];
 }> {
-  if (!(await isD1Configured())) return { quotations: [], projects: [] };
+  if (!(await isD1Configured())) return { quotations: [], projects: [], payments: [] };
 
-  const [quotes, items, rawProjects, profiles] = await Promise.all([
+  const [quotes, items, rawProjects, profiles, rawPayments] = await Promise.all([
     queryAll<QuotationRow>(`SELECT * FROM quotations ORDER BY created_at DESC`),
     queryAll<QuotationItemRow>(`SELECT * FROM quotation_items ORDER BY display_order ASC`),
     queryAll<Record<string, unknown>>(`SELECT * FROM project_requests ORDER BY created_at DESC`),
     queryAll<{ id: string; full_name: string; email: string }>(
       `SELECT id, full_name, email FROM profiles`
     ),
+    queryAll<Record<string, unknown>>(`SELECT * FROM payment_records ORDER BY created_at DESC`),
   ]);
 
   const mappedProjects = rawProjects.map(mapProjectRequestRow);
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
   const projectMap = new Map(mappedProjects.map((p) => [p.id, p]));
+  const quoteMap = new Map(quotes.map((q) => [q.id, q]));
   const itemsByQuote = new Map<string, QuotationItemRow[]>();
 
   for (const item of items) {
@@ -455,7 +498,22 @@ export async function getAdminQuotationsData(): Promise<{
     };
   });
 
-  return { quotations, projects };
+  const payments: AdminPaymentRecord[] = rawPayments.map((row) => {
+    const mapped = mapPaymentRecordRow(row);
+    const proj = projectMap.get(mapped.project_id);
+    const cust = profileMap.get(mapped.customer_id);
+    const quote = mapped.quotation_id ? quoteMap.get(mapped.quotation_id) : undefined;
+    return {
+      ...mapped,
+      projectCode: proj?.project_code ?? "N/A",
+      projectTitle: proj?.title ?? "Project",
+      customerName: cust?.full_name ?? "Customer",
+      customerEmail: cust?.email ?? "",
+      quoteNumber: quote?.quote_number ?? null,
+    };
+  });
+
+  return { quotations, projects, payments };
 }
 
 export async function getAdminTeamAndRolesData() {

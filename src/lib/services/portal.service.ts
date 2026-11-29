@@ -1,5 +1,6 @@
 import "server-only";
 import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
+import { parsePaymentMetadata, type ProjectPaymentRecord } from "@/lib/payments/milestones";
 import {
   parseFieldOptions,
   parseValidationRules,
@@ -46,7 +47,25 @@ export interface CustomerProjectDetailData {
   files: ProjectFileRow[];
   deliverables: DeliverableRow[];
   quotations: CustomerQuotationDetail[];
+  payments: ProjectPaymentRecord[];
   messages: ProjectMessageRow[];
+}
+
+export function mapPaymentRecordRow(row: Record<string, unknown>): ProjectPaymentRecord {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    quotation_id: (row.quotation_id as string | null) ?? null,
+    customer_id: String(row.customer_id),
+    provider: String(row.provider ?? "upi"),
+    provider_payment_id: (row.provider_payment_id as string | null) ?? null,
+    amount_minor: Number(row.amount_minor ?? 0),
+    currency: String(row.currency ?? "INR"),
+    status: String(row.status ?? "pending") as ProjectPaymentRecord["status"],
+    metadata: parsePaymentMetadata(row.metadata as string | Json),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
 }
 
 export interface CustomerFileItem {
@@ -235,37 +254,49 @@ export async function getCustomerProjectDetail(
   if (!rawProject) return null;
 
   const project = mapProjectRequestRow(rawProject);
-  const [service, rawResponses, statusHistory, files, rawDeliverables, quotations, rawMessages] =
-    await Promise.all([
-      queryOne<{ id: string; title: string; slug: string }>(
-        `SELECT id, title, slug FROM services WHERE id = ?1`,
-        [project.service_id]
-      ),
-      queryAll<Record<string, unknown>>(
-        `SELECT * FROM project_form_responses WHERE project_id = ?1 ORDER BY display_order ASC`,
-        [project.id]
-      ),
-      queryAll<ProjectStatusHistoryRow>(
-        `SELECT * FROM project_status_history WHERE project_id = ?1 ORDER BY created_at DESC`,
-        [project.id]
-      ),
-      queryAll<ProjectFileRow>(
-        `SELECT * FROM project_files WHERE project_id = ?1 ORDER BY created_at DESC`,
-        [project.id]
-      ),
-      queryAll<Record<string, unknown>>(
-        `SELECT * FROM deliverables WHERE project_id = ?1 AND is_customer_accessible = 1 ORDER BY created_at DESC`,
-        [project.id]
-      ),
-      queryAll<QuotationRow>(
-        `SELECT * FROM quotations WHERE project_id = ?1 AND status != 'draft' ORDER BY version DESC`,
-        [project.id]
-      ),
-      queryAll<Record<string, unknown>>(
-        `SELECT * FROM project_messages WHERE project_id = ?1 AND is_internal_note = 0 ORDER BY created_at ASC`,
-        [project.id]
-      ),
-    ]);
+  const [
+    service,
+    rawResponses,
+    statusHistory,
+    files,
+    rawDeliverables,
+    quotations,
+    rawPayments,
+    rawMessages,
+  ] = await Promise.all([
+    queryOne<{ id: string; title: string; slug: string }>(
+      `SELECT id, title, slug FROM services WHERE id = ?1`,
+      [project.service_id]
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM project_form_responses WHERE project_id = ?1 ORDER BY display_order ASC`,
+      [project.id]
+    ),
+    queryAll<ProjectStatusHistoryRow>(
+      `SELECT * FROM project_status_history WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
+    queryAll<ProjectFileRow>(
+      `SELECT * FROM project_files WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM deliverables WHERE project_id = ?1 AND is_customer_accessible = 1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
+    queryAll<QuotationRow>(
+      `SELECT * FROM quotations WHERE project_id = ?1 AND status != 'draft' ORDER BY version DESC`,
+      [project.id]
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM payment_records WHERE project_id = ?1 ORDER BY created_at DESC`,
+      [project.id]
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT * FROM project_messages WHERE project_id = ?1 AND is_internal_note = 0 ORDER BY created_at ASC`,
+      [project.id]
+    ),
+  ]);
 
   const itemsByQuote = new Map<string, QuotationItemRow[]>();
   if (quotations.length > 0) {
@@ -295,6 +326,7 @@ export async function getCustomerProjectDetail(
       ...q,
       items: itemsByQuote.get(q.id) ?? [],
     })),
+    payments: rawPayments.map(mapPaymentRecordRow),
     messages: rawMessages.map(mapMessageRow),
   };
 }

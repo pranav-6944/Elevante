@@ -6,7 +6,6 @@ import { AGENCY_CONTACT, TECHNOLOGY_STACK } from "@/lib/content/public-defaults"
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
 import { AgencyStandardsSection } from "@/components/marketing/AgencyStandardsSection";
 import { SectionHeader } from "@/components/marketing/SectionHeader";
-import { UpiPaymentCard } from "@/components/payments/UpiPaymentCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -148,10 +147,39 @@ export default function AboutPage() {
       <section className="space-y-6">
         <SectionHeader
           eyebrow="Billing & Settlements"
-          title="Verified UPI Payments Only"
-          description="Transparent quotation-first engagement followed by direct digital settlement—Cash on Delivery is never required or offered."
+          title="50% / 50% Milestone UPI Payments Inside Your Portal"
+          description="Transparent quotation-first engagement with zero upfront risk—Cash on Delivery is never required or offered."
         />
-        <UpiPaymentCard variant="showcase" />
+        <Card className="bg-card">
+          <CardContent className="grid gap-4 p-6 sm:grid-cols-3 sm:p-8">
+            <div className="bg-background rounded-xl border p-4">
+              <p className="text-secondary font-mono text-xs font-semibold">
+                01 · Free Scope Review
+              </p>
+              <p className="text-foreground mt-1 font-semibold">Written Quotation First</p>
+              <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                Contact us or submit your project brief with zero upfront fee. Work begins only
+                after you review and accept a written quotation.
+              </p>
+            </div>
+            <div className="bg-background rounded-xl border p-4">
+              <p className="text-secondary font-mono text-xs font-semibold">02 · Project Kickoff</p>
+              <p className="text-foreground mt-1 font-semibold">50% Advance via Portal UPI</p>
+              <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                Upon quotation acceptance, your personalized UPI QR code and payment details unlock
+                exclusively inside your logged-in Client Portal.
+              </p>
+            </div>
+            <div className="bg-background rounded-xl border p-4">
+              <p className="text-secondary font-mono text-xs font-semibold">03 · Final Delivery</p>
+              <p className="text-foreground mt-1 font-semibold">50% Balance &amp; Receipt</p>
+              <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                After completed deliverables are submitted for review, settle the remaining 50% via
+                UPI and download official verified payment receipts anytime.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
       </section>
     </div>
   );

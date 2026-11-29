@@ -50,6 +50,12 @@ export async function GET(request: Request) {
         `UPDATE auth_credentials SET email_verified_at = ?1, updated_at = ?1 WHERE user_id = ?2`,
         [nowIso, record.user_id]
       );
+    } else if (record.purpose === "password_reset") {
+      // Completing a recovery/setup link proves inbox control for converted-enquiry accounts.
+      await execRun(
+        `UPDATE auth_credentials SET email_verified_at = COALESCE(email_verified_at, ?1), updated_at = ?1 WHERE user_id = ?2`,
+        [nowIso, record.user_id]
+      );
     }
 
     await createUserSession({

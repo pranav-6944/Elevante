@@ -156,7 +156,9 @@ async function ServiceDetailBody({ params }: { params: Promise<{ slug: string }>
             </Link>
           </Button>
           <Button asChild size="lg" variant="outline">
-            <Link href="/contact">Ask a Question First</Link>
+            <Link href={`/contact?service=${encodeURIComponent(detail.title)}`}>
+              Ask Questions Before Signing Up
+            </Link>
           </Button>
         </div>
       </div>
@@ -227,13 +229,24 @@ async function ServiceDetailBody({ params }: { params: Promise<{ slug: string }>
               <strong>{detail.title}</strong>.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent className="space-y-4">
             <DynamicServiceForm fields={detail.fields} mode="preview" />
-            <Button asChild className="bg-brand-gradient w-full text-white">
-              <Link href={`/dashboard/projects/new?service=${encodeURIComponent(detail.slug)}`}>
-                Proceed to Brief Submission
-              </Link>
-            </Button>
+            <div className="space-y-2.5 pt-2">
+              <Button asChild className="bg-brand-gradient w-full text-white">
+                <Link href={`/dashboard/projects/new?service=${encodeURIComponent(detail.slug)}`}>
+                  Proceed to Brief Submission
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className="w-full">
+                <Link href={`/contact?service=${encodeURIComponent(detail.title)}`}>
+                  Ask Questions First (No Sign-Up Needed)
+                </Link>
+              </Button>
+              <p className="text-muted-foreground text-center text-xs leading-relaxed">
+                Prefer to verify scope or build trust before creating an account? Message us
+                directly.
+              </p>
+            </div>
           </CardContent>
         </Card>
       </div>

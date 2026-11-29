@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Save, Search } from "lucide-react";
-import { updateEnquiryAction } from "@/actions/admin-ops.actions";
-import type { EnquiryRow } from "@/lib/services/admin.service";
+import { ArrowRight, FolderPlus, Save, Search } from "lucide-react";
+import { convertEnquiryToProjectAction, updateEnquiryAction } from "@/actions/admin-ops.actions";
+import type { AdminEnquiryServiceOption, AdminEnquiryWithLink } from "@/lib/services/admin.service";
 import { formatShortDate } from "@/lib/utils/format";
 import { ENQUIRY_STATUSES } from "@/lib/validations/admin";
 import type { UserRole } from "@/types";
@@ -27,14 +28,29 @@ import { Textarea } from "@/components/ui/textarea";
 export function EnquiriesManager({
   enquiries,
   staffOptions,
+  services = [],
 }: {
-  enquiries: EnquiryRow[];
+  enquiries: AdminEnquiryWithLink[];
   staffOptions: Array<{ id: string; fullName: string; roleSlug: UserRole }>;
+  services?: AdminEnquiryServiceOption[];
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | EnquiryStatus>("all");
   const [selectedId, setSelectedId] = useState<string | null>(enquiries[0]?.id ?? null);
+
+  function resolveServiceIdForEnquiry(item: AdminEnquiryWithLink | null): string {
+    if (!item || services.length === 0) return "";
+    const interest = (item.service_interest ?? "").trim().toLowerCase();
+    const matched = services.find(
+      (s) =>
+        interest &&
+        (interest.includes(s.title.toLowerCase()) ||
+          s.title.toLowerCase().includes(interest) ||
+          interest === s.slug.toLowerCase())
+    );
+    return matched?.id ?? services[0].id;
+  }
 
   const selected = useMemo(
     () => enquiries.find((e) => e.id === selectedId) ?? null,
@@ -44,17 +60,48 @@ export function EnquiriesManager({
   const [status, setStatus] = useState<EnquiryStatus>(selected?.status ?? "new");
   const [assignedTo, setAssignedTo] = useState<string>(selected?.assigned_to ?? "");
   const [internalNotes, setInternalNotes] = useState<string>(selected?.internal_notes ?? "");
+  const [convertServiceId, setConvertServiceId] = useState<string>(
+    resolveServiceIdForEnquiry(selected)
+  );
   const [busy, setBusy] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
     null
   );
 
-  function selectEnquiry(item: EnquiryRow) {
+  function selectEnquiry(item: AdminEnquiryWithLink) {
     setSelectedId(item.id);
     setStatus(item.status);
     setAssignedTo(item.assigned_to ?? "");
     setInternalNotes(item.internal_notes ?? "");
+    setConvertServiceId(resolveServiceIdForEnquiry(item));
     setFeedback(null);
+  }
+
+  async function handleConvertToProject() {
+    if (!selected) return;
+    setConverting(true);
+    setFeedback(null);
+
+    const res = await convertEnquiryToProjectAction({
+      enquiryId: selected.id,
+      serviceId: convertServiceId,
+    });
+
+    setConverting(false);
+    if (!res.ok) {
+      setFeedback({ type: "error", message: res.error.message });
+      return;
+    }
+
+    setStatus("converted");
+    setFeedback({
+      type: "success",
+      message: res.data.isNewCustomerAccount
+        ? `Created project ${res.data.projectCode}, provisioned client portal account, and emailed setup link.`
+        : `Converted enquiry to project ${res.data.projectCode} and notified client.`,
+    });
+    router.refresh();
   }
 
   const filtered = useMemo(() => {
@@ -192,6 +239,70 @@ export function EnquiriesManager({
                     <AlertDescription>{feedback.message}</AlertDescription>
                   </Alert>
                 ) : null}
+
+                {selected.converted_project_id ? (
+                  <div className="bg-background flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 p-3.5 text-xs">
+                    <div>
+                      <p className="text-foreground font-semibold">
+                        Converted to Project{" "}
+                        {selected.convertedProjectCode ? (
+                          <span className="text-secondary font-mono">
+                            {selected.convertedProjectCode}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-muted-foreground">
+                        Quotations, UPI milestones, and deliverables are managed inside this
+                        project.
+                      </p>
+                    </div>
+                    <Button asChild size="sm" className="bg-brand-gradient text-white">
+                      <Link
+                        href={`/admin/projects/${selected.converted_project_id}`}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <span>Open Project</span>
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="bg-background space-y-2.5 rounded-xl border border-dashed p-3.5 text-xs">
+                    <p className="text-foreground font-semibold">
+                      1-Click Convert Contact Enquiry → Project Workspace
+                    </p>
+                    <p className="text-muted-foreground">
+                      Creates a tracked project (and auto-provisions + emails a portal setup link if{" "}
+                      <strong>{selected.email}</strong> has not registered yet).
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      {services.length > 0 ? (
+                        <Select value={convertServiceId} onValueChange={setConvertServiceId}>
+                          <SelectTrigger className="h-9 flex-1 text-xs" aria-label="Target Service">
+                            <SelectValue placeholder="Choose service" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {services.map((svc) => (
+                              <SelectItem key={svc.id} value={svc.id}>
+                                {svc.title}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={converting || busy || services.length === 0}
+                        onClick={handleConvertToProject}
+                        className="bg-brand-gradient shrink-0 text-white"
+                      >
+                        <FolderPlus className="size-3.5" aria-hidden="true" />
+                        <span>{converting ? "Converting..." : "Convert to Project"}</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
                 <form onSubmit={handleSave} className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">

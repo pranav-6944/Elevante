@@ -1,28 +1,34 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getPublicEnv } from "@/config/env";
 import { requireAuth, requirePermission } from "@/lib/auth/guards";
 import { isAdminRole } from "@/lib/auth/rbac";
 import { revokeUserSessions } from "@/lib/auth/session";
+import { generateOpaqueToken, hashPassword, sha256Hex } from "@/lib/db/crypto-auth";
 import {
   execRun,
   fromBool,
   getD1Database,
   nextSequenceCode,
   normalizeD1Error,
+  queryAll,
   queryOne,
   toBool,
 } from "@/lib/db/d1";
+import { sendEnquiryConvertedEmail } from "@/lib/email/resend";
 import { recordAuditLog } from "@/lib/services/audit.service";
 import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   adminProjectUpdateSchema,
   calculateQuotationTotals,
   canActorToggleProfileStatus,
+  enquiryConvertSchema,
   enquiryUpdateSchema,
   quotationUpsertSchema,
   toggleCustomerActiveSchema,
   type AdminProjectUpdateInput,
+  type EnquiryConvertInput,
   type EnquiryUpdateInput,
   type QuotationUpsertInput,
 } from "@/lib/validations/admin";
@@ -78,6 +84,231 @@ export async function updateEnquiryAction(
     revalidatePath("/admin");
     revalidatePath("/admin/enquiries");
     return ok({ id: parsed.data.id });
+  } catch (error) {
+    return { ok: false, error: normalizeActionError(error) };
+  }
+}
+
+export async function convertEnquiryToProjectAction(rawInput: EnquiryConvertInput): Promise<
+  ActionResult<{
+    projectId: string;
+    projectCode: string;
+    isNewCustomerAccount: boolean;
+  }>
+> {
+  try {
+    const actor = await requirePermission("enquiries.manage");
+    const parsed = enquiryConvertSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      return { ok: false, error: normalizeActionError(parsed.error) };
+    }
+
+    const enquiry = await queryOne<{
+      id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      company: string | null;
+      service_interest: string | null;
+      subject: string;
+      message: string;
+      status: string;
+      assigned_to: string | null;
+      converted_project_id: string | null;
+    }>(`SELECT * FROM enquiries WHERE id = ?1`, [parsed.data.enquiryId]);
+
+    if (!enquiry) {
+      return fail("NOT_FOUND", "Enquiry record not found.");
+    }
+    if (enquiry.converted_project_id) {
+      return fail("CONFLICT", "This enquiry has already been converted to a project.");
+    }
+
+    const publishedServices = await queryAll<{ id: string; title: string; slug: string }>(
+      `SELECT id, title, slug FROM services WHERE is_published = 1 AND deleted_at IS NULL ORDER BY display_order ASC`
+    );
+    if (publishedServices.length === 0) {
+      return fail(
+        "CONFLICT",
+        "Publish at least one service in Admin → Services before converting enquiries."
+      );
+    }
+
+    const interestLower = (enquiry.service_interest ?? "").trim().toLowerCase();
+    const matchedService =
+      (parsed.data.serviceId
+        ? publishedServices.find((s) => s.id === parsed.data.serviceId)
+        : undefined) ??
+      publishedServices.find(
+        (s) =>
+          interestLower &&
+          (interestLower.includes(s.title.toLowerCase()) ||
+            s.title.toLowerCase().includes(interestLower) ||
+            interestLower === s.slug.toLowerCase())
+      ) ??
+      publishedServices[0];
+
+    const emailNormalized = enquiry.email.trim().toLowerCase();
+    const existingProfile = await queryOne<{ id: string; full_name: string }>(
+      `SELECT id, full_name FROM profiles WHERE email = ?1 LIMIT 1`,
+      [emailNormalized]
+    );
+
+    const nowIso = new Date().toISOString();
+    const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
+    let customerId = existingProfile?.id ?? "";
+    let isNewCustomerAccount = false;
+    let setupUrl: string | null = null;
+
+    if (!existingProfile) {
+      const customerRole = await queryOne<{ id: string }>(
+        `SELECT id FROM roles WHERE slug = 'customer' LIMIT 1`
+      );
+      if (!customerRole) {
+        return fail("DATABASE_ERROR", "System customer role is missing from D1 seed.");
+      }
+
+      customerId = crypto.randomUUID();
+      isNewCustomerAccount = true;
+      const unusableSeed = generateOpaqueToken(32);
+      const { hash, salt, iterations } = await hashPassword(unusableSeed);
+      const setupToken = generateOpaqueToken(32);
+      const setupTokenHash = await sha256Hex(setupToken);
+      const expiresAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+      setupUrl = `${NEXT_PUBLIC_SITE_URL}/api/auth/callback?token=${encodeURIComponent(setupToken)}&next=/reset-password`;
+
+      const db = await getD1Database();
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO profiles (id, role_id, full_name, email, phone, company_name, is_active, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)`
+          )
+          .bind(
+            customerId,
+            customerRole.id,
+            enquiry.name.trim().slice(0, 120) || "Client",
+            emailNormalized,
+            enquiry.phone || null,
+            enquiry.company || null,
+            nowIso
+          ),
+        db
+          .prepare(
+            `INSERT INTO auth_credentials (user_id, password_hash, password_salt, iterations, email_verified_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, NULL, ?5)`
+          )
+          .bind(customerId, hash, salt, iterations, nowIso),
+        db
+          .prepare(
+            `INSERT INTO auth_tokens (id, token_hash, user_id, purpose, expires_at, created_at)
+             VALUES (?1, ?2, ?3, 'password_reset', ?4, ?5)`
+          )
+          .bind(crypto.randomUUID(), setupTokenHash, customerId, expiresAt, nowIso),
+      ]);
+    }
+
+    const projectId = crypto.randomUUID();
+    const projectCode = await nextSequenceCode("project_code", "ELV");
+    const rawTitle = enquiry.subject.trim();
+    const projectTitle =
+      rawTitle.length >= 4 ? rawTitle.slice(0, 160) : `${matchedService.title} Enquiry`;
+    const metaLines = [
+      enquiry.service_interest ? `Requested interest: ${enquiry.service_interest}` : null,
+      enquiry.company ? `Company: ${enquiry.company}` : null,
+      enquiry.phone ? `Phone: ${enquiry.phone}` : null,
+    ].filter(Boolean);
+    const projectSummary = [enquiry.message.trim(), ...metaLines].join("\n\n").slice(0, 3000);
+
+    const db = await getD1Database();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO project_requests (
+             id, project_code, customer_id, service_id, assigned_to, title, summary,
+             status, priority, form_schema_snapshot, submitted_at, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'under_review', 'normal', '[]', ?8, ?8, ?8)`
+        )
+        .bind(
+          projectId,
+          projectCode,
+          customerId,
+          matchedService.id,
+          enquiry.assigned_to || actor.id,
+          projectTitle,
+          projectSummary,
+          nowIso
+        ),
+      db
+        .prepare(
+          `UPDATE enquiries
+           SET status = 'converted', converted_project_id = ?1, assigned_to = COALESCE(assigned_to, ?2), updated_at = ?3
+           WHERE id = ?4 AND converted_project_id IS NULL`
+        )
+        .bind(projectId, actor.id, nowIso, enquiry.id),
+      db
+        .prepare(
+          `INSERT INTO project_status_history (id, project_id, from_status, to_status, changed_by, note, created_at)
+           VALUES (?1, ?2, NULL, 'under_review', ?3, ?4, ?5)`
+        )
+        .bind(
+          crypto.randomUUID(),
+          projectId,
+          actor.id,
+          `Converted from contact enquiry "${projectTitle}".`,
+          nowIso
+        ),
+      db
+        .prepare(
+          `INSERT INTO notifications (id, user_id, type, title, body, link_url, metadata, created_at)
+           VALUES (?1, ?2, 'project_created', ?3, ?4, ?5, ?6, ?7)`
+        )
+        .bind(
+          crypto.randomUUID(),
+          customerId,
+          `Project Workspace Created (${projectCode})`,
+          `Your enquiry "${projectTitle}" has been converted to a tracked project workspace.`,
+          `/dashboard/projects/${projectId}`,
+          JSON.stringify({ project_id: projectId, enquiry_id: enquiry.id }),
+          nowIso
+        ),
+    ]);
+
+    const portalUrl = `${NEXT_PUBLIC_SITE_URL}/dashboard/projects/${projectId}`;
+    await Promise.allSettled([
+      recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: "enquiry.converted_to_project",
+        entityType: "enquiry",
+        entityId: enquiry.id,
+        newValues: {
+          project_id: projectId,
+          project_code: projectCode,
+          customer_id: customerId,
+          new_customer_account: isNewCustomerAccount,
+        } as unknown as Json,
+      }),
+      sendEnquiryConvertedEmail({
+        recipientEmail: emailNormalized,
+        recipientName: existingProfile?.full_name ?? enquiry.name.trim(),
+        projectCode,
+        projectTitle,
+        serviceTitle: matchedService.title,
+        setupUrl,
+        portalUrl,
+      }),
+    ]);
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/enquiries");
+    revalidatePath("/admin/projects");
+    revalidatePath("/admin/customers");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/projects");
+    revalidatePath("/dashboard/notifications");
+
+    return ok({ projectId, projectCode, isNewCustomerAccount });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }

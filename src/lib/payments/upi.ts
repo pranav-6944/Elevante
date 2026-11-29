@@ -5,9 +5,9 @@ export const UPI_PAYMENT_CONFIG = {
   payeeName: "ELEVANTE",
   currency: "INR",
   acceptedApps: ["PhonePe", "Google Pay", "Paytm", "BHIM UPI"],
-  policyHeadline: "Verified UPI Digital Payments Only — Cash on Delivery Not Accepted",
+  policyHeadline: "Verified UPI 50% / 50% Milestone Settlement — Cash on Delivery Not Accepted",
   policySummary:
-    "After reviewing and accepting your scope quotation, settle project milestones directly via verified UPI. Cash on Delivery (COD) is not supported.",
+    "Scan the QR or tap Open in UPI App to pay this exact milestone, then submit your 12-digit UPI UTR reference below for confirmation and official receipt download.",
 } as const;
 
 export interface UpiPaymentUriOptions {

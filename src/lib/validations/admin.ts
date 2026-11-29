@@ -46,6 +46,13 @@ export const enquiryUpdateSchema = z.object({
 
 export type EnquiryUpdateInput = z.infer<typeof enquiryUpdateSchema>;
 
+export const enquiryConvertSchema = z.object({
+  enquiryId: z.string().uuid("Invalid enquiry ID."),
+  serviceId: optionalUuidSchema,
+});
+
+export type EnquiryConvertInput = z.infer<typeof enquiryConvertSchema>;
+
 export const toggleCustomerActiveSchema = z.object({
   userId: z.string().uuid("Invalid user ID."),
   isActive: z.boolean(),

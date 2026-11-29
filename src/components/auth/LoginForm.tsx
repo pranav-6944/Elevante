@@ -150,6 +150,12 @@ export function LoginForm() {
               Create a client account
             </Link>
           </p>
+          <p className="text-muted-foreground text-center text-xs">
+            Want to clarify services or build trust first?{" "}
+            <Link href="/contact" className="text-secondary font-medium hover:underline">
+              Contact us without signing up →
+            </Link>
+          </p>
         </form>
       </CardContent>
     </Card>

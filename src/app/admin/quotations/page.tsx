@@ -18,7 +18,7 @@ async function QuotationsContent({
   searchParams: Promise<{ project?: string }>;
 }) {
   await requirePermissionOrRedirect("quotations.manage", { nextPath: "/admin/quotations" });
-  const [{ quotations, projects }, { project: initialProjectId }] = await Promise.all([
+  const [{ quotations, projects, payments }, { project: initialProjectId }] = await Promise.all([
     getAdminQuotationsData(),
     searchParams,
   ]);
@@ -27,6 +27,7 @@ async function QuotationsContent({
     <QuotationsManager
       quotations={quotations}
       projects={projects}
+      payments={payments}
       initialProjectId={initialProjectId}
     />
   );

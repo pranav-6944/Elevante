@@ -77,6 +77,7 @@ test("all public, auth, portal, admin, API, SEO, and boundary routes exist witho
     "src/app/dashboard/projects/page.tsx",
     "src/app/dashboard/projects/new/page.tsx",
     "src/app/dashboard/projects/[id]/page.tsx",
+    "src/app/dashboard/projects/[id]/receipts/[paymentId]/page.tsx",
     "src/app/dashboard/files/page.tsx",
     "src/app/dashboard/notifications/page.tsx",
     "src/app/dashboard/settings/page.tsx",
@@ -105,6 +106,7 @@ test("all public, auth, portal, admin, API, SEO, and boundary routes exist witho
     "src/app/api/projects/route.ts",
     "src/app/api/projects/[id]/files/route.ts",
     "src/app/api/projects/files/[fileId]/download/route.ts",
+    "src/app/api/projects/payments/[paymentId]/receipt/route.ts",
     "src/app/api/admin/media/route.ts",
     "src/app/api/admin/projects/[id]/deliverables/route.ts",
     "src/app/sitemap.ts",
@@ -187,6 +189,14 @@ test("client components stay isolated from server-only secrets and source files 
       for (const pattern of secretPatterns) {
         assert.equal(pattern.test(content), false, `Potential hardcoded secret matched in ${rel}`);
       }
+    }
+
+    if (rel.startsWith("src/app/(marketing)/") || rel === "src/lib/content/public-defaults.ts") {
+      assert.equal(
+        content.includes("7822099005-2@ybl") || content.includes("UpiPaymentCard"),
+        false,
+        `Public file ${rel} must not expose UPI ID or payment QR publicly`
+      );
     }
   }
 });

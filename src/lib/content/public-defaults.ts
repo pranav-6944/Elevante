@@ -199,10 +199,10 @@ export const AGENCY_STANDARDS: AgencyStandardItem[] = [
   },
   {
     pillar: "Verified Settlement",
-    title: "Quotation-First & UPI Digital Billing",
+    title: "Quotation-First 50% / 50% UPI Billing",
     description:
-      "Every project starts with a written itemized quotation. Approved milestones are settled digitally via verified UPI (7822099005-2@ybl)—Cash on Delivery is not accepted.",
-    highlights: ["UPI: 7822099005-2@ybl", "No COD", "Milestone Clarity"],
+      "Every project starts with a written itemized quotation. Approved milestones (50% advance, 50% on delivery) are settled digitally via verified UPI inside your Client Portal—Cash on Delivery is not accepted.",
+    highlights: ["50/50 Milestones", "Private Portal UPI", "No COD"],
   },
   {
     pillar: "Client Ownership",
@@ -226,7 +226,7 @@ export const PUBLIC_FAQS: FaqEntry[] = [
     category: "Workflow & Quotations",
     question: "How do project payments work, and is Cash on Delivery accepted?",
     answer:
-      "Cash on Delivery (COD) is not accepted. ELEVANTE follows a quotation-first model: after you review and approve your written scope quotation, milestone payments are settled digitally via verified UPI (7822099005-2@ybl) using PhonePe, Google Pay, Paytm, or BHIM.",
+      "Cash on Delivery (COD) is not accepted. ELEVANTE follows a quotation-first 50% / 50% model: after accepting your written quotation, pay 50% to start and the remaining 50% once completed deliverables are submitted—using the private verified UPI QR inside your Client Portal.",
   },
   {
     id: "services-offered",
@@ -284,7 +284,7 @@ export const PRIVACY_SECTIONS = [
 export const TERMS_SECTIONS = [
   {
     title: "1. Scope, Quotation & Verified UPI Settlement",
-    body: "Submitting an enquiry or project brief through ELEVANTE initiates a scope review and does not constitute a binding service contract until ELEVANTE issues a written quotation and both parties confirm scope, timeline, and fees. All project settlements are processed digitally via verified UPI (7822099005-2@ybl); Cash on Delivery (COD) is not accepted.",
+    body: "Submitting an enquiry or project brief through ELEVANTE initiates a scope review and does not constitute a binding service contract until ELEVANTE issues a written quotation and both parties confirm scope, timeline, and fees. All project settlements follow a 50% advance / 50% completion schedule processed digitally via verified UPI inside the ELEVANTE Client Portal; Cash on Delivery (COD) is not accepted.",
   },
   {
     title: "2. Client Responsibilities & Reference Materials",

@@ -4,7 +4,8 @@
 INSERT OR IGNORE INTO sequences (name, value)
 VALUES
   ('project_code', 1000),
-  ('quote_number', 1000);
+  ('quote_number', 1000),
+  ('receipt_number', 1000);
 
 -- 2. System Roles
 INSERT OR IGNORE INTO roles (id, slug, name, description, is_system)
@@ -245,9 +246,9 @@ VALUES
   ),
   (
     'payment_policy',
-    '{"method":"UPI","upiId":"7822099005-2@ybl","payeeName":"ELEVANTE","cashOnDelivery":false}',
-    'Verified UPI digital settlement details (Cash on Delivery disabled)',
-    1
+    '{"method":"UPI","schedule":"50_50_milestone","payeeName":"ELEVANTE","cashOnDelivery":false,"portalOnly":true}',
+    'Private Client Portal UPI milestone policy (50% advance, 50% upon completion; COD disabled)',
+    0
   ),
   (
     'default_currency',
@@ -300,7 +301,7 @@ VALUES
     'Workflow & Quotations',
     NULL,
     'How do project payments work, and is Cash on Delivery accepted?',
-    'Cash on Delivery (COD) is not accepted. ELEVANTE follows a quotation-first model: after you review and approve your written scope quotation, milestone payments are settled digitally via verified UPI (7822099005-2@ybl) using PhonePe, Google Pay, Paytm, or BHIM.',
+    'Cash on Delivery (COD) is not accepted. ELEVANTE follows a quotation-first 50% / 50% model: after accepting your written quotation, pay 50% to start and the remaining 50% once completed deliverables are submitted—using the private verified UPI QR inside your Client Portal.',
     2,
     1
   ),
