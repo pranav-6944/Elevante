@@ -179,6 +179,15 @@ test("14-step project lifecycle enforces state, permission, internal-note, and d
     }).ok,
     false
   );
+  assert.equal(
+    validateDeliverableFileMeta({
+      name: "r2-release.zip",
+      type: "application/zip",
+      size: MAX_DELIVERABLE_BYTES + 1,
+      maxBytes: 90 * 1024 * 1024,
+    }).ok,
+    true
+  );
 
   // Hidden deliverable cannot be downloaded by customer until admin enables isCustomerAccessible
   assert.equal(

@@ -31,7 +31,11 @@
       "custom_domain": true
     }
   ],
-  // Optional Cloudflare R2 object storage (enable R2 in Cloudflare Dashboard, create bucket, then uncomment):
+  // FUTURE UPGRADE REMINDER (Option B — As Business Grows):
+  // Currently running Option A (D1 fallback: 10 MB/file, 25 MB batch in src/lib/storage/limits.ts).
+  // When ready for large assets/deliverables (>10 MB), enable Cloudflare R2 (10 GB/mo free),
+  // run `npx wrangler r2 bucket create elevante-storage`, uncomment `r2_buckets` below, and deploy.
+  // The app automatically scales limits up to 25 MB (attachments), 50 MB (public media), and 90 MB (deliverables).
   // "r2_buckets": [
   //   {
   //     "binding": "STORAGE",

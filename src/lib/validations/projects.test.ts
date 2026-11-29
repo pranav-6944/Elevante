@@ -7,8 +7,10 @@ import {
   canUserDownloadFile,
   createProjectRequestSchema,
   isValidStoragePrefixForProject,
+  MAX_ATTACHMENT_BATCH_BYTES,
   MAX_ATTACHMENT_BYTES,
   sanitizeAttachmentFilename,
+  validateAttachmentBatchTotal,
   validateAttachmentMeta,
 } from "./projects.ts";
 
@@ -70,6 +72,28 @@ test("validateAttachmentMeta enforces MIME allowlist, extension match, byte limi
     size: MAX_ATTACHMENT_BYTES + 1,
   });
   assert.equal(oversized.ok, false);
+
+  const customLimitAllowed = validateAttachmentMeta({
+    name: "scaled-r2.zip",
+    type: "application/zip",
+    size: MAX_ATTACHMENT_BYTES + 1024,
+    maxBytes: 25 * 1024 * 1024,
+  });
+  assert.equal(customLimitAllowed.ok, true);
+
+  assert.equal(
+    validateAttachmentBatchTotal([{ size: MAX_ATTACHMENT_BYTES }, { size: MAX_ATTACHMENT_BYTES }])
+      .ok,
+    true
+  );
+  assert.equal(
+    validateAttachmentBatchTotal([
+      { size: MAX_ATTACHMENT_BYTES },
+      { size: MAX_ATTACHMENT_BYTES },
+      { size: MAX_ATTACHMENT_BATCH_BYTES },
+    ]).ok,
+    false
+  );
 });
 
 test("tenant isolation guards prevent Customer A from accessing Customer B projects or deliverables", () => {

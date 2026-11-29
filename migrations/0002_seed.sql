@@ -257,8 +257,8 @@ VALUES
   ),
   (
     'upload_limits',
-    '{"referenceMaxBytes":26214400,"deliverableMaxBytes":104857600,"publicMediaMaxBytes":52428800}',
-    'File upload size caps in bytes',
+    '{"referenceMaxBytes":10485760,"deliverableMaxBytes":10485760,"publicMediaMaxBytes":10485760,"maxTotalRequestBytes":26214400,"mode":"d1_fallback"}',
+    'File upload size caps in bytes (Option A D1 fallback: 10 MB/file, 25 MB batch)',
     0
   );
 

@@ -6,7 +6,7 @@ import { isAdminRole } from "@/lib/auth/rbac";
 import { execRun, fromBool, isD1Configured, normalizeD1Error, queryOne } from "@/lib/db/d1";
 import { sendDeliverableReleasedEmail } from "@/lib/email/resend";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { deleteStoredObject, putStoredObject } from "@/lib/storage/blobs";
+import { deleteStoredObject, getStorageBackendInfo, putStoredObject } from "@/lib/storage/blobs";
 import { AppError, normalizeActionError } from "@/lib/utils/errors";
 import {
   buildDeliverableStoragePath,
@@ -114,16 +114,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       );
     }
 
+    const { limits } = await getStorageBackendInfo();
     const fileCheck = validateDeliverableFileMeta({
       name: file.name,
       type: file.type,
       size: file.size,
+      maxBytes: limits.deliverableMaxBytes,
     });
 
     if (!fileCheck.ok) {
       return NextResponse.json(
         { ok: false, error: { code: "VALIDATION_ERROR", message: fileCheck.message } },
-        { status: 400 }
+        { status: file.size > limits.deliverableMaxBytes ? 413 : 400 }
       );
     }
 

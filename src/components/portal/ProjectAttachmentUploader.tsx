@@ -3,13 +3,21 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileUp, Loader2, X } from "lucide-react";
+import { resolveUploadLimits, type UploadLimits } from "@/lib/storage/limits";
 import { formatFileSize } from "@/lib/utils/format";
-import { validateAttachmentMeta } from "@/lib/validations/projects";
+import { validateAttachmentBatchTotal, validateAttachmentMeta } from "@/lib/validations/projects";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
-export function ProjectAttachmentUploader({ projectId }: { projectId: string }) {
+export function ProjectAttachmentUploader({
+  projectId,
+  uploadLimits,
+}: {
+  projectId: string;
+  uploadLimits?: UploadLimits;
+}) {
   const router = useRouter();
+  const limits = uploadLimits ?? resolveUploadLimits(false);
   const [queued, setQueued] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -25,6 +33,7 @@ export function ProjectAttachmentUploader({ projectId }: { projectId: string }) 
         name: file.name,
         type: file.type,
         size: file.size,
+        maxBytes: limits.attachmentMaxBytes,
       });
       if (!check.ok) {
         setError(check.message);
@@ -32,7 +41,18 @@ export function ProjectAttachmentUploader({ projectId }: { projectId: string }) 
       }
     }
 
-    const next = [...queued, ...files].slice(0, 5);
+    const next = [...queued, ...files];
+    if (next.length > 5) {
+      setError("You can upload up to 5 files at once.");
+      return;
+    }
+
+    const batchCheck = validateAttachmentBatchTotal(next, limits.attachmentTotalMaxBytes);
+    if (!batchCheck.ok) {
+      setError(batchCheck.message);
+      return;
+    }
+
     setQueued(next);
   }
 
@@ -79,8 +99,9 @@ export function ProjectAttachmentUploader({ projectId }: { projectId: string }) 
         <div>
           <p className="text-foreground text-sm font-medium">Upload Additional Reference Files</p>
           <p className="text-muted-foreground text-xs">
-            Up to 5 files per upload · Max 25 MB each (PNG, JPG, WebP, PDF, TXT, CSV, ZIP, DOCX,
-            XLSX, PPTX).
+            Up to 5 files per upload · Max {limits.attachmentMaxLabel} each (
+            {limits.attachmentTotalMaxLabel} total · PNG, JPG, WebP, PDF, TXT, CSV, ZIP, DOCX, XLSX,
+            PPTX). For larger files, share a Drive link in Messages.
           </p>
         </div>
 

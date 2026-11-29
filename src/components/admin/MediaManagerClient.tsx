@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Copy, FileText, Trash2, Upload } from "lucide-react";
 import { deleteMediaAssetAction } from "@/actions/cms.actions";
 import type { MediaAssetRow } from "@/lib/services/catalog.service";
+import { resolveUploadLimits, type UploadLimits } from "@/lib/storage/limits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,8 +13,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function MediaManagerClient({ assets }: { assets: MediaAssetRow[] }) {
+export function MediaManagerClient({
+  assets,
+  uploadLimits,
+}: {
+  assets: MediaAssetRow[];
+  uploadLimits?: UploadLimits;
+}) {
   const router = useRouter();
+  const limits = uploadLimits ?? resolveUploadLimits(false);
   const [file, setFile] = useState<File | null>(null);
   const [altText, setAltText] = useState("");
   const [caption, setCaption] = useState("");
@@ -27,6 +35,14 @@ export function MediaManagerClient({ assets }: { assets: MediaAssetRow[] }) {
     e.preventDefault();
     if (!file) {
       setFeedback({ type: "error", message: "Choose a file before uploading." });
+      return;
+    }
+
+    if (file.size <= 0 || file.size > limits.publicMediaMaxBytes) {
+      setFeedback({
+        type: "error",
+        message: `File must be greater than 0 bytes and at most ${limits.publicMediaMaxLabel}.`,
+      });
       return;
     }
 
@@ -97,7 +113,8 @@ export function MediaManagerClient({ assets }: { assets: MediaAssetRow[] }) {
         <CardHeader>
           <CardTitle className="text-lg">Upload Public Asset</CardTitle>
           <CardDescription>
-            Allowed: PNG, JPEG, WebP, AVIF, MP4, WebM, PDF (up to 50 MB).
+            Allowed: PNG, JPEG, WebP, AVIF, MP4, WebM, PDF (up to {limits.publicMediaMaxLabel} per
+            file).
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { requireAuthOrRedirect } from "@/lib/auth/guards";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { getPortalServicesForPicker } from "@/lib/services/portal.service";
+import { getStorageBackendInfo } from "@/lib/storage/blobs";
 import { EmptyState } from "@/components/common/EmptyState";
 import { StartProjectForm } from "@/components/portal/StartProjectForm";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,10 @@ async function StartProjectContent({
     : "/dashboard/projects/new";
 
   await requireAuthOrRedirect(nextPath);
-  const services = await getPortalServicesForPicker();
+  const [services, storage] = await Promise.all([
+    getPortalServicesForPicker(),
+    getStorageBackendInfo(),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -62,7 +66,11 @@ async function StartProjectContent({
           }
         />
       ) : (
-        <StartProjectForm services={services} initialSlug={requestedSlug} />
+        <StartProjectForm
+          services={services}
+          initialSlug={requestedSlug}
+          uploadLimits={storage.limits}
+        />
       )}
     </div>
   );

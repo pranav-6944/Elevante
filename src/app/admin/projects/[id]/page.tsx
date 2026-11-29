@@ -7,6 +7,7 @@ import { requireRoleOrRedirect } from "@/lib/auth/guards";
 import { ADMIN_PANEL_ROLES, isAdminRole } from "@/lib/auth/rbac";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { getAdminProjectDetail } from "@/lib/services/admin.service";
+import { getStorageBackendInfo } from "@/lib/storage/blobs";
 import { formatFileSize, formatMoneyMinor, formatShortDate } from "@/lib/utils/format";
 import { AdminDeliverablesManager } from "@/components/admin/AdminDeliverablesManager";
 import { AdminProjectControls } from "@/components/admin/AdminProjectControls";
@@ -36,7 +37,10 @@ async function AdminProjectDetailBody({ params }: { params: Promise<{ id: string
   const parsedId = uuidSchema.safeParse(id);
   if (!parsedId.success) notFound();
 
-  const detail = await getAdminProjectDetail(actor, parsedId.data);
+  const [detail, storage] = await Promise.all([
+    getAdminProjectDetail(actor, parsedId.data),
+    getStorageBackendInfo(),
+  ]);
   if (!detail) notFound();
 
   const fullAdmin = isAdminRole(actor.role);
@@ -226,7 +230,11 @@ async function AdminProjectDetailBody({ params }: { params: Promise<{ id: string
             </CardContent>
           </Card>
 
-          <AdminDeliverablesManager projectId={project.id} deliverables={deliverables} />
+          <AdminDeliverablesManager
+            projectId={project.id}
+            deliverables={deliverables}
+            uploadLimits={storage.limits}
+          />
 
           <Card className="bg-card">
             <CardHeader>

@@ -80,7 +80,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const validatedFiles = parseAndValidateAttachmentFiles(formData);
+    const validatedFiles = await parseAndValidateAttachmentFiles(formData);
 
     const service = await queryOne<{
       id: string;

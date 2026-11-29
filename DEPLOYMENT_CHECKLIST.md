@@ -88,17 +88,17 @@ npm run deploy
 
 ---
 
-## 4. Optional Upgrade: Enable Cloudflare R2 for Large Files (>10 MB)
+## 4. Storage Mode (Option A Active) & Future R2 Upgrade (Option B)
 
-Without R2 enabled, **ELEVANTE** automatically stores uploaded media, client reference attachments, and deliverables securely inside Cloudflare D1 (`blob_objects` / `blob_chunks`, capped at **10 MB per file** — ideal on a card-free Free account).
-
-To unlock **10 GB/mo free R2 storage** and **25 MB–100 MB** uploads:
-1. Enable **R2 Object Storage** in the [Cloudflare Dashboard](https://dash.cloudflare.com/).
-2. Create the bucket:
-   ```bash
-   npx wrangler r2 bucket create elevante-storage
-   ```
-3. Uncomment the `"r2_buckets"` block in [`wrangler.jsonc`](./wrangler.jsonc), run `npm run cf-typegen`, and re-run `npm run deploy`.
+- **Currently Active (Option A — D1 Fallback):** **ELEVANTE** stores uploaded media, client reference attachments, and deliverables securely inside Cloudflare D1 (`blob_objects` / `blob_chunks`), capped cleanly at **10 MB per file** (**25 MB** combined multi-file request) via [`src/lib/storage/limits.ts`](./src/lib/storage/limits.ts).
+- **Future Business-Growth Upgrade (Option B — Cloudflare R2):** When clients need larger design/video/zip uploads (>10 MB):
+  1. Enable **R2 Object Storage** in the [Cloudflare Dashboard](https://dash.cloudflare.com/) (includes **10 GB/month free**).
+  2. Create the bucket:
+     ```bash
+     npx wrangler r2 bucket create elevante-storage
+     ```
+  3. Uncomment the `"r2_buckets"` block in [`wrangler.jsonc`](./wrangler.jsonc), run `npm run cf-typegen`, and re-run `npm run deploy`.
+  4. `resolveUploadLimits(true)` automatically scales UI & API limits to **25 MB** (client attachments), **50 MB** (CMS media), and **90 MB** (deliverables, safely below Cloudflare Free's 100 MB request cap).
 
 ---
 

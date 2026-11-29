@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { D1_MAX_FILE_BYTES, formatMegabyteLimit } from "../storage/limits.ts";
 import type { UserRole } from "@/types";
 import type { ProjectStatus, QuotationStatus } from "@/types/database";
 import { canUserAccessProject, sanitizeAttachmentFilename } from "./projects.ts";
 
-export const MAX_DELIVERABLE_BYTES = 104_857_600; // 100 MB matching project-deliverables bucket
+export const MAX_DELIVERABLE_BYTES = D1_MAX_FILE_BYTES; // Default 10 MB under D1 fallback; Option B (R2) raises dynamically.
 
 export const ALLOWED_DELIVERABLE_MIME_EXTENSIONS: ReadonlyMap<string, readonly string[]> = new Map([
   ["image/png", [".png"]],
@@ -79,10 +80,12 @@ export function validateDeliverableFileMeta({
   name,
   type,
   size,
+  maxBytes = MAX_DELIVERABLE_BYTES,
 }: {
   name: string;
   type: string;
   size: number;
+  maxBytes?: number;
 }): { ok: true; safeName: string } | { ok: false; message: string } {
   const safeName = sanitizeAttachmentFilename(name);
   const dotIdx = safeName.lastIndexOf(".");
@@ -103,10 +106,10 @@ export function validateDeliverableFileMeta({
     };
   }
 
-  if (size <= 0 || size > MAX_DELIVERABLE_BYTES) {
+  if (size <= 0 || size > maxBytes) {
     return {
       ok: false,
-      message: `Deliverable ${safeName} must be greater than 0 bytes and at most 100 MB.`,
+      message: `Deliverable ${safeName} must be greater than 0 bytes and at most ${formatMegabyteLimit(maxBytes)}.`,
     };
   }
 

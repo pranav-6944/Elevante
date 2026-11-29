@@ -1,10 +1,16 @@
 import { z } from "zod";
+import {
+  D1_MAX_FILE_BYTES,
+  D1_MAX_TOTAL_UPLOAD_BYTES,
+  formatMegabyteLimit,
+} from "../storage/limits.ts";
 import type { UserRole } from "@/types";
 import type { ProjectPriority, ProjectStatus } from "@/types/database";
 
 export const PROJECT_PRIORITIES: readonly ProjectPriority[] = ["low", "normal", "high", "urgent"];
 
-export const MAX_ATTACHMENT_BYTES = 26_214_400; // 25 MB matching Storage bucket policy
+export const MAX_ATTACHMENT_BYTES = D1_MAX_FILE_BYTES; // Default 10 MB under D1 fallback; Option B (R2) raises dynamically.
+export const MAX_ATTACHMENT_BATCH_BYTES = D1_MAX_TOTAL_UPLOAD_BYTES;
 export const MAX_ATTACHMENTS_PER_REQUEST = 10;
 
 export const ALLOWED_ATTACHMENT_MIME_EXTENSIONS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -118,10 +124,12 @@ export function validateAttachmentMeta({
   name,
   type,
   size,
+  maxBytes = MAX_ATTACHMENT_BYTES,
 }: {
   name: string;
   type: string;
   size: number;
+  maxBytes?: number;
 }): { ok: true; safeName: string } | { ok: false; message: string } {
   const safeName = sanitizeAttachmentFilename(name);
   const dotIdx = safeName.lastIndexOf(".");
@@ -142,14 +150,28 @@ export function validateAttachmentMeta({
     };
   }
 
-  if (size <= 0 || size > MAX_ATTACHMENT_BYTES) {
+  if (size <= 0 || size > maxBytes) {
     return {
       ok: false,
-      message: `File ${safeName} must be greater than 0 bytes and at most 25 MB.`,
+      message: `File ${safeName} must be greater than 0 bytes and at most ${formatMegabyteLimit(maxBytes)}.`,
     };
   }
 
   return { ok: true, safeName };
+}
+
+export function validateAttachmentBatchTotal(
+  files: ReadonlyArray<{ size: number }>,
+  maxTotalBytes = MAX_ATTACHMENT_BATCH_BYTES
+): { ok: true } | { ok: false; message: string } {
+  const totalBytes = files.reduce((sum, file) => sum + Math.max(0, file.size), 0);
+  if (totalBytes > maxTotalBytes) {
+    return {
+      ok: false,
+      message: `Combined upload size exceeds ${formatMegabyteLimit(maxTotalBytes)} per submission. Please split files or share a cloud link.`,
+    };
+  }
+  return { ok: true };
 }
 
 export function buildProjectAttachmentPath(

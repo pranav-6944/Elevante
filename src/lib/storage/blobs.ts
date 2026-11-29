@@ -1,5 +1,6 @@
 import "server-only";
 import { execRun, getD1Database, getOptionalCloudflareEnv, queryAll, queryOne } from "@/lib/db/d1";
+import { D1_MAX_FILE_BYTES, formatMegabyteLimit, resolveUploadLimits } from "@/lib/storage/limits";
 import { AppError } from "@/lib/utils/errors";
 
 export type StorageBucketName = "public-media" | "project-attachments" | "project-deliverables";
@@ -11,7 +12,7 @@ const ALLOWED_BUCKETS = new Set<StorageBucketName>([
 ]);
 
 const D1_CHUNK_BYTES = 262_144; // 256 KiB per chunk (safely below D1 2 MB row limit)
-export const MAX_D1_FALLBACK_BLOB_BYTES = 10 * 1024 * 1024; // 10 MiB when R2 is not bound
+export const MAX_D1_FALLBACK_BLOB_BYTES = D1_MAX_FILE_BYTES; // 10 MiB when R2 is not bound
 
 export interface StoredBlobResult {
   stream: ReadableStream<Uint8Array>;
@@ -40,13 +41,11 @@ function toUint8Array(raw: unknown): Uint8Array {
   throw new AppError("DATABASE_ERROR", "Invalid stored binary chunk format.", 500);
 }
 
-export async function getStorageBackendInfo(): Promise<{
-  mode: "r2" | "d1_fallback";
-  r2Bound: boolean;
-}> {
+export async function getStorageBackendInfo() {
   const env = await getOptionalCloudflareEnv();
   const r2Bound = Boolean(env?.STORAGE);
-  return { mode: r2Bound ? "r2" : "d1_fallback", r2Bound };
+  const limits = resolveUploadLimits(r2Bound);
+  return { mode: limits.mode, r2Bound, limits };
 }
 
 export async function putStoredObject({
@@ -73,7 +72,7 @@ export async function putStoredObject({
   if (file.size > MAX_D1_FALLBACK_BLOB_BYTES) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Files over 10 MB require Cloudflare R2 object storage to be enabled in wrangler.jsonc.",
+      `File exceeds the ${formatMegabyteLimit(MAX_D1_FALLBACK_BLOB_BYTES)} upload limit. Please compress the file or share a cloud drive link in your notes.`,
       413
     );
   }

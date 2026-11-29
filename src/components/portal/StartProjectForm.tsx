@@ -4,11 +4,13 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, FileUp, Paperclip, X } from "lucide-react";
 import type { PortalServiceOption } from "@/lib/services/portal.service";
+import { resolveUploadLimits, type UploadLimits } from "@/lib/storage/limits";
 import { formatFileSize, formatMoneyMinor } from "@/lib/utils/format";
 import {
   createProjectRequestSchema,
   MAX_ATTACHMENTS_PER_REQUEST,
   PROJECT_PRIORITIES,
+  validateAttachmentBatchTotal,
   validateAttachmentMeta,
 } from "@/lib/validations/projects";
 import { DynamicServiceForm } from "@/components/services/DynamicServiceForm";
@@ -31,10 +33,12 @@ import type { ProjectPriority } from "@/types/database";
 interface StartProjectFormProps {
   services: PortalServiceOption[];
   initialSlug?: string;
+  uploadLimits?: UploadLimits;
 }
 
-export function StartProjectForm({ services, initialSlug }: StartProjectFormProps) {
+export function StartProjectForm({ services, initialSlug, uploadLimits }: StartProjectFormProps) {
   const router = useRouter();
+  const limits = uploadLimits ?? resolveUploadLimits(false);
 
   const initialService = services.find((s) => s.slug === initialSlug) ?? services[0];
 
@@ -72,6 +76,7 @@ export function StartProjectForm({ services, initialSlug }: StartProjectFormProp
         name: file.name,
         type: file.type,
         size: file.size,
+        maxBytes: limits.attachmentMaxBytes,
       });
       if (!check.ok) return check.message;
     }
@@ -92,6 +97,15 @@ export function StartProjectForm({ services, initialSlug }: StartProjectFormProp
       return;
     }
 
+    const batchCheck = validateAttachmentBatchTotal(
+      [...Object.values(nextFieldMap).flat(), ...referenceFiles],
+      limits.attachmentTotalMaxBytes
+    );
+    if (!batchCheck.ok) {
+      setSubmitError(batchCheck.message);
+      return;
+    }
+
     setFieldFiles(nextFieldMap);
   }
 
@@ -107,6 +121,15 @@ export function StartProjectForm({ services, initialSlug }: StartProjectFormProp
     const nextRef = [...referenceFiles, ...picked];
     if (countTotalQueuedFiles(fieldFiles, nextRef) > MAX_ATTACHMENTS_PER_REQUEST) {
       setSubmitError(`You can attach up to ${MAX_ATTACHMENTS_PER_REQUEST} files per submission.`);
+      return;
+    }
+
+    const batchCheck = validateAttachmentBatchTotal(
+      [...Object.values(fieldFiles).flat(), ...nextRef],
+      limits.attachmentTotalMaxBytes
+    );
+    if (!batchCheck.ok) {
+      setSubmitError(batchCheck.message);
       return;
     }
 
@@ -351,8 +374,10 @@ export function StartProjectForm({ services, initialSlug }: StartProjectFormProp
                       <span>Reference Files & Specifications (Optional)</span>
                     </Label>
                     <p className="text-muted-foreground mt-0.5 text-xs">
-                      Private encrypted storage · Max 25 MB/file (PNG, JPG, WebP, PDF, TXT, CSV,
-                      ZIP, DOCX, XLSX, PPTX).
+                      Private encrypted storage · Max {limits.attachmentMaxLabel}/file (
+                      {limits.attachmentTotalMaxLabel} total per submission · PNG, JPG, WebP, PDF,
+                      TXT, CSV, ZIP, DOCX, XLSX, PPTX). For larger files, include a cloud drive link
+                      in your notes.
                     </p>
                   </div>
                   <label

@@ -14,6 +14,7 @@ import { z } from "zod";
 import { requireAuthOrRedirect } from "@/lib/auth/guards";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { getCustomerProjectDetail } from "@/lib/services/portal.service";
+import { getStorageBackendInfo } from "@/lib/storage/blobs";
 import { formatFileSize, formatMoneyMinor, formatShortDate } from "@/lib/utils/format";
 import { PROJECT_STATUS_META } from "@/lib/validations/projects";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -57,7 +58,10 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
     notFound();
   }
 
-  const detail = await getCustomerProjectDetail(profile.id, parsedId.data);
+  const [detail, storage] = await Promise.all([
+    getCustomerProjectDetail(profile.id, parsedId.data),
+    getStorageBackendInfo(),
+  ]);
   if (!detail) {
     notFound();
   }
@@ -180,7 +184,7 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
         </TabsContent>
 
         <TabsContent value="files" className="space-y-6">
-          <ProjectAttachmentUploader projectId={project.id} />
+          <ProjectAttachmentUploader projectId={project.id} uploadLimits={storage.limits} />
 
           <Card className="bg-card">
             <CardHeader>

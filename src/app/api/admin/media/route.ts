@@ -3,11 +3,10 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth/guards";
 import { execRun, isD1Configured, normalizeD1Error, queryOne } from "@/lib/db/d1";
 import { recordAuditLog } from "@/lib/services/audit.service";
-import { deleteStoredObject, putStoredObject } from "@/lib/storage/blobs";
+import { deleteStoredObject, getStorageBackendInfo, putStoredObject } from "@/lib/storage/blobs";
 import { AppError, normalizeActionError } from "@/lib/utils/errors";
 import type { MediaType } from "@/types/database";
 
-const MAX_PUBLIC_MEDIA_BYTES = 52_428_800; // 50 MB max when R2 is enabled
 const ALLOWED_MIME_TYPES = new Map<string, MediaType>([
   ["image/png", "image"],
   ["image/jpeg", "image"],
@@ -73,13 +72,14 @@ export async function POST(request: Request) {
       );
     }
 
-    if (file.size <= 0 || file.size > MAX_PUBLIC_MEDIA_BYTES) {
+    const { limits } = await getStorageBackendInfo();
+    if (file.size <= 0 || file.size > limits.publicMediaMaxBytes) {
       return NextResponse.json(
         {
           ok: false,
           error: {
             code: "VALIDATION_ERROR",
-            message: "File must be larger than 0 bytes and under 50 MB.",
+            message: `File must be larger than 0 bytes and at most ${limits.publicMediaMaxLabel}.`,
           },
         },
         { status: 413 }

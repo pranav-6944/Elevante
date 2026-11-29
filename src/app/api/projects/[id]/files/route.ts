@@ -82,7 +82,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
 
     const formData = await request.formData();
-    const validatedFiles = parseAndValidateAttachmentFiles(formData, 5);
+    const validatedFiles = await parseAndValidateAttachmentFiles(formData, 5);
     if (validatedFiles.length === 0) {
       return NextResponse.json(
         {

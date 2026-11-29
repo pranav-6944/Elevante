@@ -1,10 +1,11 @@
 import "server-only";
 import { execRun, normalizeD1Error, queryOne } from "@/lib/db/d1";
-import { deleteStoredObject, putStoredObject } from "@/lib/storage/blobs";
+import { deleteStoredObject, getStorageBackendInfo, putStoredObject } from "@/lib/storage/blobs";
 import { AppError } from "@/lib/utils/errors";
 import {
   buildProjectAttachmentPath,
   MAX_ATTACHMENTS_PER_REQUEST,
+  validateAttachmentBatchTotal,
   validateAttachmentMeta,
 } from "@/lib/validations/projects";
 import type { Database } from "@/types/database";
@@ -15,10 +16,10 @@ export interface ValidatedAttachmentFile {
   fieldKey: string | null;
 }
 
-export function parseAndValidateAttachmentFiles(
+export async function parseAndValidateAttachmentFiles(
   formData: FormData,
   maxFiles = MAX_ATTACHMENTS_PER_REQUEST
-): ValidatedAttachmentFile[] {
+): Promise<ValidatedAttachmentFile[]> {
   const entries = [...formData.getAll("files"), ...formData.getAll("file")].filter(
     (item): item is File => item instanceof File && item.size > 0
   );
@@ -29,6 +30,12 @@ export function parseAndValidateAttachmentFiles(
       `You can upload at most ${maxFiles} files per submission.`,
       400
     );
+  }
+
+  const { limits } = await getStorageBackendInfo();
+  const batchCheck = validateAttachmentBatchTotal(entries, limits.attachmentTotalMaxBytes);
+  if (!batchCheck.ok) {
+    throw new AppError("VALIDATION_ERROR", batchCheck.message, 413);
   }
 
   let fieldKeys: string[] = [];
@@ -49,10 +56,15 @@ export function parseAndValidateAttachmentFiles(
       name: file.name,
       type: file.type,
       size: file.size,
+      maxBytes: limits.attachmentMaxBytes,
     });
 
     if (!check.ok) {
-      throw new AppError("VALIDATION_ERROR", check.message, 400);
+      throw new AppError(
+        "VALIDATION_ERROR",
+        check.message,
+        file.size > limits.attachmentMaxBytes ? 413 : 400
+      );
     }
 
     const mappedKey = fieldKeys[idx];

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Download, Loader2, Upload } from "lucide-react";
 import { toggleDeliverableVisibilityAction } from "@/actions/workflow.actions";
 import type { DeliverableRow } from "@/lib/services/portal.service";
+import { resolveUploadLimits, type UploadLimits } from "@/lib/storage/limits";
 import { formatFileSize, formatShortDate } from "@/lib/utils/format";
 import { validateDeliverableFileMeta } from "@/lib/validations/workflow";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,11 +20,14 @@ import { Textarea } from "@/components/ui/textarea";
 export function AdminDeliverablesManager({
   projectId,
   deliverables,
+  uploadLimits,
 }: {
   projectId: string;
   deliverables: DeliverableRow[];
+  uploadLimits?: UploadLimits;
 }) {
   const router = useRouter();
+  const limits = uploadLimits ?? resolveUploadLimits(false);
   const [title, setTitle] = useState("");
   const [versionLabel, setVersionLabel] = useState("v1.0");
   const [description, setDescription] = useState("");
@@ -45,6 +49,7 @@ export function AdminDeliverablesManager({
       name: file.name,
       type: file.type,
       size: file.size,
+      maxBytes: limits.deliverableMaxBytes,
     });
     if (!check.ok) {
       setFeedback({ type: "error", message: check.message });
@@ -95,8 +100,9 @@ export function AdminDeliverablesManager({
       <CardHeader>
         <CardTitle className="text-base">Deliverables ({deliverables.length})</CardTitle>
         <CardDescription>
-          Private storage (project-deliverables bucket · max 100 MB). Customers only see items with
-          Client Access enabled.
+          Private encrypted storage (max {limits.deliverableMaxLabel} per file
+          {limits.r2Bound ? " · R2 enabled" : ""}). Customers only see items with Client Access
+          enabled.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
