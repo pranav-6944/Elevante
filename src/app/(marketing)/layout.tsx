@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
+import { SessionNavbar } from "@/components/layout/SessionNavbar";
 import { MotionProvider } from "@/components/marketing/MotionWrapper";
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
@@ -13,7 +14,9 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
         >
           Skip to main content
         </a>
-        <Navbar />
+        <Suspense fallback={<Navbar />}>
+          <SessionNavbar />
+        </Suspense>
         <main id="main-content" className="relative z-20 flex-1 overflow-x-clip">
           {children}
         </main>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Paperclip, X } from "lucide-react";
@@ -15,8 +15,11 @@ import { Textarea } from "@/components/ui/textarea";
 
 interface DynamicServiceFormProps {
   fields: DynamicFieldSpec[];
-  mode?: "preview" | "submit";
+  mode?: "preview" | "draft" | "submit";
   submitLabel?: string;
+  initialValues?: Record<string, unknown>;
+  draftSyncKey?: string;
+  onValuesChange?: (values: Record<string, unknown>) => void;
   fileMap?: Record<string, File[]>;
   onFileFieldChange?: (fieldKey: string, files: File[]) => void;
   beforeSubmitContent?: ReactNode;
@@ -29,6 +32,9 @@ export function DynamicServiceForm({
   fields,
   mode = "submit",
   submitLabel = "Submit Requirements",
+  initialValues,
+  draftSyncKey,
+  onValuesChange,
   fileMap,
   onFileFieldChange,
   beforeSubmitContent,
@@ -46,25 +52,42 @@ export function DynamicServiceForm({
   const defaultValues = useMemo(() => {
     const defaults: Record<string, unknown> = {};
     for (const field of activeFields) {
-      if (field.fieldType === "checkbox") defaults[field.fieldKey] = false;
-      else if (field.fieldType === "multiselect" || field.fieldType === "file") {
-        defaults[field.fieldKey] = [];
+      const provided = initialValues?.[field.fieldKey];
+      if (field.fieldType === "checkbox") {
+        defaults[field.fieldKey] = typeof provided === "boolean" ? provided : false;
+      } else if (field.fieldType === "multiselect" || field.fieldType === "file") {
+        defaults[field.fieldKey] =
+          field.fieldType === "multiselect" && Array.isArray(provided)
+            ? provided.filter((v): v is string => typeof v === "string")
+            : [];
       } else {
-        defaults[field.fieldKey] = "";
+        defaults[field.fieldKey] =
+          typeof provided === "string" || typeof provided === "number" ? String(provided) : "";
       }
     }
     return defaults;
-  }, [activeFields]);
+  }, [activeFields, initialValues]);
 
   const {
     register,
     control,
     handleSubmit,
+    reset,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<Record<string, unknown>>({
     resolver: zodResolver(schema),
     defaultValues,
   });
+
+  const lastAppliedSyncKeyRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (draftSyncKey && draftSyncKey !== lastAppliedSyncKeyRef.current) {
+      lastAppliedSyncKeyRef.current = draftSyncKey;
+      reset(defaultValues);
+    }
+  }, [defaultValues, draftSyncKey, reset]);
 
   if (activeFields.length === 0 && !beforeSubmitContent) {
     return (
@@ -75,16 +98,28 @@ export function DynamicServiceForm({
   }
 
   async function handleFormSubmit(data: Record<string, unknown>) {
-    if (mode === "preview") return;
+    if (mode !== "submit") return;
     if (onSubmitValues) {
       await onSubmitValues(data);
     }
   }
 
+  function emitDraftChange() {
+    if (!onValuesChange) return;
+    queueMicrotask(() => {
+      onValuesChange(getValues());
+    });
+  }
+
   const busy = isSubmitting || externalSubmitting;
 
   return (
-    <form onSubmit={handleSubmit(handleFormSubmit)} noValidate className="space-y-5">
+    <form
+      onSubmit={handleSubmit(handleFormSubmit)}
+      onChange={onValuesChange ? emitDraftChange : undefined}
+      noValidate
+      className="space-y-5"
+    >
       {activeFields.length === 0 ? (
         <div className="bg-muted/20 text-muted-foreground rounded-xl border border-dashed px-4 py-3 text-xs">
           This service uses the standard project brief above with no additional custom fields.
@@ -206,13 +241,13 @@ export function DynamicServiceForm({
                 )}
               />
             ) : field.fieldType === "file" ? (
-              mode === "preview" || !onFileFieldChange ? (
+              mode !== "submit" || !onFileFieldChange ? (
                 <div className="bg-muted/30 text-muted-foreground flex items-center gap-2 rounded-lg border border-dashed px-3 py-2.5 text-xs">
                   <Paperclip className="size-4 shrink-0" aria-hidden="true" />
                   <span>
-                    {mode === "preview"
-                      ? "Private reference file upload slot (active inside Client Portal)"
-                      : "Use the reference file uploader below to attach files for this requirement."}
+                    {mode === "submit"
+                      ? "Use the reference file uploader below to attach files for this requirement."
+                      : "Private reference file upload slot (active after sign-in in Client Portal)"}
                   </span>
                 </div>
               ) : (

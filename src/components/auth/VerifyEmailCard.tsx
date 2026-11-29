@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Loader2, MailCheck, AlertCircle } from "lucide-react";
 import { resendVerificationAction } from "@/actions/auth.actions";
+import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,12 +15,18 @@ import { Label } from "@/components/ui/label";
 export function VerifyEmailCard({
   emailReady = true,
   supportEmail = "elevante529@gmail.com",
+  turnstileSiteKey,
 }: {
   emailReady?: boolean;
   supportEmail?: string;
+  turnstileSiteKey?: string | null;
 }) {
   const searchParams = useSearchParams();
   const initialEmail = searchParams.get("email") ?? "";
+  const effectiveSiteKey =
+    turnstileSiteKey?.trim() || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
   const [email, setEmail] = useState(initialEmail);
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
@@ -30,18 +37,28 @@ export function VerifyEmailCard({
     e.preventDefault();
     setSending(true);
     setFeedback(null);
-    const res = await resendVerificationAction(email);
-    setSending(false);
+    try {
+      const res = await resendVerificationAction(
+        email,
+        effectiveSiteKey ? turnstileToken : undefined
+      );
 
-    if (!res.ok) {
-      setFeedback({ type: "error", message: res.error.message });
-      return;
+      if (!res.ok) {
+        setFeedback({ type: "error", message: res.error.message });
+        return;
+      }
+
+      setFeedback({
+        type: "success",
+        message: "Verification email dispatched. Check your inbox and spam folder.",
+      });
+    } finally {
+      setSending(false);
+      if (effectiveSiteKey) {
+        setTurnstileResetNonce((n) => n + 1);
+        setTurnstileToken("");
+      }
     }
-
-    setFeedback({
-      type: "success",
-      message: "Verification email dispatched. Check your inbox and spam folder.",
-    });
   }
 
   return (
@@ -95,7 +112,20 @@ export function VerifyEmailCard({
                   required
                 />
               </div>
-              <Button type="submit" variant="outline" disabled={sending} className="w-full">
+              {effectiveSiteKey ? (
+                <TurnstileWidget
+                  siteKey={effectiveSiteKey}
+                  action="verify_email"
+                  onTokenChange={setTurnstileToken}
+                  resetNonce={turnstileResetNonce}
+                />
+              ) : null}
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={sending || (Boolean(effectiveSiteKey) && !turnstileToken)}
+                className="w-full"
+              >
                 {sending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />

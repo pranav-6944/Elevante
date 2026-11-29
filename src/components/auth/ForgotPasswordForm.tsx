@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, CheckCircle2, Loader2, Mail } from "lucide-react";
 import { forgotPasswordAction } from "@/actions/auth.actions";
 import { forgotPasswordSchema, type ForgotPasswordInput } from "@/lib/validations/auth";
+import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,10 +17,16 @@ import { Label } from "@/components/ui/label";
 export function ForgotPasswordForm({
   emailReady = true,
   supportEmail = "elevante529@gmail.com",
+  turnstileSiteKey,
 }: {
   emailReady?: boolean;
   supportEmail?: string;
+  turnstileSiteKey?: string | null;
 }) {
+  const effectiveSiteKey =
+    turnstileSiteKey?.trim() || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const {
@@ -33,18 +40,28 @@ export function ForgotPasswordForm({
 
   async function onSubmit(values: ForgotPasswordInput) {
     setStatus(null);
-    const res = await forgotPasswordAction(values);
+    try {
+      const res = await forgotPasswordAction({
+        ...values,
+        ...(effectiveSiteKey ? { turnstileToken } : {}),
+      });
 
-    if (!res.ok) {
-      setStatus({ type: "error", message: res.error.message });
-      return;
+      if (!res.ok) {
+        setStatus({ type: "error", message: res.error.message });
+        return;
+      }
+
+      setStatus({
+        type: "success",
+        message:
+          "If an account exists for that email address, a password recovery link has been sent.",
+      });
+    } finally {
+      if (effectiveSiteKey) {
+        setTurnstileResetNonce((n) => n + 1);
+        setTurnstileToken("");
+      }
     }
-
-    setStatus({
-      type: "success",
-      message:
-        "If an account exists for that email address, a password recovery link has been sent.",
-    });
   }
 
   return (
@@ -121,9 +138,18 @@ export function ForgotPasswordForm({
               ) : null}
             </div>
 
+            {effectiveSiteKey ? (
+              <TurnstileWidget
+                siteKey={effectiveSiteKey}
+                action="forgot_password"
+                onTokenChange={setTurnstileToken}
+                resetNonce={turnstileResetNonce}
+              />
+            ) : null}
+
             <Button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || (Boolean(effectiveSiteKey) && !turnstileToken)}
               className="bg-brand-gradient w-full text-white hover:opacity-95"
             >
               {isSubmitting ? (

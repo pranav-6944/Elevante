@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, ArrowRight } from "lucide-react";
+import { isAdminPanelRole } from "@/lib/auth/rbac";
 import { resolveActiveNavHref } from "@/lib/motion/velocity-highlight";
+import type { UserRole } from "@/types";
 import { BrandLogo } from "@/components/common/BrandLogo";
 import { VelocityHighlight } from "@/components/common/VelocityHighlight";
 import { Button } from "@/components/ui/button";
@@ -26,13 +28,26 @@ const NAV_LINKS = [
   { label: "Contact", href: "/contact" },
 ];
 
-export function Navbar() {
+export function Navbar({
+  sessionUser = null,
+}: {
+  sessionUser?: { role: UserRole; fullName: string } | null;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const activeDesktopHref = resolveActiveNavHref(
     pathname,
     NAV_LINKS.map((item) => item.href)
   );
+  const isAdminSession = Boolean(sessionUser && isAdminPanelRole(sessionUser.role));
+  const secondaryAction = sessionUser
+    ? { href: "/dashboard", label: "Client Portal" }
+    : { href: "/login", label: "Sign In" };
+  const primaryAction = sessionUser
+    ? isAdminSession
+      ? { href: "/admin", label: "Admin Panel" }
+      : { href: "/dashboard/projects/new", label: "Start a Project" }
+    : { href: "/contact", label: "Start a Project" };
 
   return (
     <header className="border-border/80 bg-card/90 sticky top-0 z-40 w-full border-b backdrop-blur-md">
@@ -76,15 +91,15 @@ export function Navbar() {
 
         <div className="hidden items-center gap-2.5 md:flex">
           <Button asChild variant="ghost" size="default">
-            <Link href="/login">Sign In</Link>
+            <Link href={secondaryAction.href}>{secondaryAction.label}</Link>
           </Button>
           <Button
             asChild
             size="default"
             className="bg-brand-gradient px-4 text-white hover:opacity-95"
           >
-            <Link href="/contact" className="inline-flex items-center gap-1.5">
-              <span>Start a Project</span>
+            <Link href={primaryAction.href} className="inline-flex items-center gap-1.5">
+              <span>{primaryAction.label}</span>
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </Button>
@@ -141,8 +156,8 @@ export function Navbar() {
                 })}
                 <div className="flex flex-col gap-2 pt-4">
                   <Button asChild variant="outline" size="lg" className="w-full">
-                    <Link href="/login" onClick={() => setOpen(false)}>
-                      Sign In
+                    <Link href={secondaryAction.href} onClick={() => setOpen(false)}>
+                      {secondaryAction.label}
                     </Link>
                   </Button>
                   <Button
@@ -150,8 +165,8 @@ export function Navbar() {
                     size="lg"
                     className="bg-brand-gradient w-full text-white hover:opacity-95"
                   >
-                    <Link href="/contact" onClick={() => setOpen(false)}>
-                      Start a Project
+                    <Link href={primaryAction.href} onClick={() => setOpen(false)}>
+                      {primaryAction.label}
                     </Link>
                   </Button>
                 </div>

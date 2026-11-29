@@ -9,6 +9,7 @@ import { AGENCY_CONTACT, CAPABILITIES } from "@/lib/content/public-defaults";
 import { contactEnquirySchema, type ContactEnquiryInput } from "@/lib/validations/enquiry";
 import { ScrambleText } from "@/components/common/ScrambleText";
 import { ServiceAreaDropdown } from "@/components/marketing/ServiceAreaDropdown";
+import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,11 @@ interface ContactApiResponse {
   };
 }
 
-export function ContactForm() {
+export function ContactForm({ turnstileSiteKey }: { turnstileSiteKey?: string | null } = {}) {
+  const effectiveSiteKey =
+    turnstileSiteKey?.trim() || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
   const searchParams = useSearchParams();
   const requestedServiceParam = searchParams.get("service")?.trim() ?? "";
   const matchedCapabilityTitle =
@@ -77,7 +82,10 @@ export function ContactForm() {
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify({
+          ...values,
+          ...(effectiveSiteKey ? { turnstileToken } : {}),
+        }),
       });
 
       const payload = (await response.json()) as ContactApiResponse;
@@ -114,6 +122,11 @@ export function ContactForm() {
         title: "Network error",
         message: "Unable to reach the server right now. Please try again shortly.",
       });
+    } finally {
+      if (effectiveSiteKey) {
+        setTurnstileResetNonce((n) => n + 1);
+        setTurnstileToken("");
+      }
     }
   }
 
@@ -303,11 +316,20 @@ export function ContactForm() {
             ) : null}
           </div>
 
+          {effectiveSiteKey ? (
+            <TurnstileWidget
+              siteKey={effectiveSiteKey}
+              action="contact"
+              onTokenChange={setTurnstileToken}
+              resetNonce={turnstileResetNonce}
+            />
+          ) : null}
+
           <div className="flex flex-col items-start gap-3 pt-1 sm:flex-row sm:items-center sm:gap-4">
             <Button
               type="submit"
               size="lg"
-              disabled={isSubmitting}
+              disabled={isSubmitting || (Boolean(effectiveSiteKey) && !turnstileToken)}
               className="w-full rounded-full bg-gradient-to-r from-[#22c58b] to-[#1e9c83] px-6 text-white shadow-[0_8px_22px_rgba(34,197,139,0.28)] hover:opacity-95 sm:w-auto"
             >
               {isSubmitting ? (

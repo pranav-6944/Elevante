@@ -20,6 +20,7 @@ export const registerSchema = z
     companyName: z.string().trim().max(120).optional().or(z.literal("")),
     password: passwordPolicy,
     confirmPassword: z.string().min(1, "Please confirm your password."),
+    turnstileToken: z.string().max(2048).optional(),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match.",
@@ -29,10 +30,12 @@ export const registerSchema = z
 export const loginSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address.").max(160),
   password: z.string().min(1, "Password is required.").max(128),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address.").max(160),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 export const resetPasswordSchema = z

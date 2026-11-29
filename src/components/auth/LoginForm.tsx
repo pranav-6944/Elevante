@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Loader2, LogIn } from "lucide-react";
 import { loginAction } from "@/actions/auth.actions";
 import { loginSchema, type LoginInput } from "@/lib/validations/auth";
+import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,11 +22,15 @@ const URL_ERROR_MESSAGES: Record<string, string> = {
   database_not_configured: "Authentication requires Cloudflare D1 binding configuration.",
 };
 
-export function LoginForm() {
+export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey?: string | null } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
   const urlError = searchParams.get("error");
+  const effectiveSiteKey =
+    turnstileSiteKey?.trim() || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
   const [serverError, setServerError] = useState<string | null>(
     urlError ? (URL_ERROR_MESSAGES[urlError] ?? "Authentication failed. Please try again.") : null
   );
@@ -44,22 +49,35 @@ export function LoginForm() {
 
   async function onSubmit(values: LoginInput) {
     setServerError(null);
-    const res = await loginAction(values, nextParam);
+    try {
+      const res = await loginAction(
+        {
+          ...values,
+          ...(effectiveSiteKey ? { turnstileToken } : {}),
+        },
+        nextParam
+      );
 
-    if (!res.ok) {
-      if (res.error.fieldErrors) {
-        for (const [field, messages] of Object.entries(res.error.fieldErrors)) {
-          if ((field === "email" || field === "password") && messages[0]) {
-            setError(field, { message: messages[0] });
+      if (!res.ok) {
+        if (res.error.fieldErrors) {
+          for (const [field, messages] of Object.entries(res.error.fieldErrors)) {
+            if ((field === "email" || field === "password") && messages[0]) {
+              setError(field, { message: messages[0] });
+            }
           }
         }
+        setServerError(res.error.message);
+        return;
       }
-      setServerError(res.error.message);
-      return;
-    }
 
-    router.push(res.data.redirectTo);
-    router.refresh();
+      router.push(res.data.redirectTo);
+      router.refresh();
+    } finally {
+      if (effectiveSiteKey) {
+        setTurnstileResetNonce((n) => n + 1);
+        setTurnstileToken("");
+      }
+    }
   }
 
   return (
@@ -126,9 +144,18 @@ export function LoginForm() {
             ) : null}
           </div>
 
+          {effectiveSiteKey ? (
+            <TurnstileWidget
+              siteKey={effectiveSiteKey}
+              action="login"
+              onTokenChange={setTurnstileToken}
+              resetNonce={turnstileResetNonce}
+            />
+          ) : null}
+
           <Button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || (Boolean(effectiveSiteKey) && !turnstileToken)}
             className="bg-brand-gradient w-full text-white hover:opacity-95"
           >
             {isSubmitting ? (

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Clock, Mail, MapPin, ShieldCheck, Sparkles } from "lucide-react";
 import { getPublicEnv } from "@/config/env";
 import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
+import { getTurnstileSiteKey } from "@/lib/security/turnstile";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
 import { ContactForm } from "@/components/marketing/ContactForm";
 import { CopyEmailButton } from "@/components/marketing/CopyEmailButton";
@@ -13,6 +14,11 @@ export const metadata = buildMetadata({
     "Contact ELEVANTE to discuss website development, 3D web experiences, AI workflows, data analytics, or brand design and receive a tailored quotation.",
   path: "/contact",
 });
+
+async function ContactFormSection() {
+  const turnstileSiteKey = await getTurnstileSiteKey();
+  return <ContactForm turnstileSiteKey={turnstileSiteKey} />;
+}
 
 export default function ContactPage() {
   const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
@@ -68,7 +74,7 @@ export default function ContactPage() {
         {/* Main 2-Column Layout */}
         <div className="grid items-start gap-8 lg:grid-cols-[1.22fr_0.78fr]">
           <Suspense fallback={<Skeleton className="h-[520px] w-full rounded-2xl" />}>
-            <ContactForm />
+            <ContactFormSection />
           </Suspense>
 
           <div className="space-y-5">

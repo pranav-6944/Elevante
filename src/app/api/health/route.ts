@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isD1Configured, queryOne, resolveAuthSecret } from "@/lib/db/d1";
 import { getEmailConfigStatus } from "@/lib/email/resend";
+import { getTurnstileConfigStatus } from "@/lib/security/turnstile";
 import { getStorageBackendInfo } from "@/lib/storage/blobs";
 
 export async function GET() {
@@ -8,6 +9,7 @@ export async function GET() {
   const authSecretConfigured = Boolean(await resolveAuthSecret());
   const storage = await getStorageBackendInfo();
   const email = await getEmailConfigStatus();
+  const turnstile = await getTurnstileConfigStatus();
 
   let dbConnected = false;
   let tablesReady = false;
@@ -44,6 +46,11 @@ export async function GET() {
         readyForExternalRecipients: email.readyForExternalRecipients,
         usingSandboxSender: email.usingSandboxSender,
         fromDomain: email.fromDomain,
+      },
+      botProtection: {
+        provider: "cloudflare-turnstile",
+        configured: turnstile.configured,
+        enforcing: turnstile.enforcing,
       },
     },
     { status: 200 }

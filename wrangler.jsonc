@@ -45,7 +45,8 @@
   "vars": {
     "NEXT_PUBLIC_SITE_URL": "https://elevantes.com",
     "RESEND_FROM_EMAIL": "ELEVANTE <noreply@elevantes.com>",
-    "CONTACT_NOTIFICATION_EMAIL": "elevante529@gmail.com"
+    "CONTACT_NOTIFICATION_EMAIL": "elevante529@gmail.com",
+    "TURNSTILE_HOSTNAMES": "elevantes.com,www.elevantes.com"
   },
   "observability": {
     "enabled": true,

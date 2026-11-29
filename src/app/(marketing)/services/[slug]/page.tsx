@@ -12,7 +12,7 @@ import {
 } from "@/lib/services/catalog.service";
 import { EmptyState } from "@/components/common/EmptyState";
 import { FaqAccordion } from "@/components/marketing/FaqAccordion";
-import { DynamicServiceForm } from "@/components/services/DynamicServiceForm";
+import { ServiceBriefDraftCard } from "@/components/services/ServiceBriefDraftCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -225,28 +225,16 @@ async function ServiceDetailBody({ params }: { params: Promise<{ slug: string }>
           <CardHeader>
             <CardTitle>Project Brief Requirements</CardTitle>
             <CardDescription>
-              Preview the fields you will complete in the Client Portal when requesting a quote for{" "}
-              <strong>{detail.title}</strong>.
+              Start filling out your requirements for <strong>{detail.title}</strong> below—your
+              draft saves automatically in this browser until you sign in or register to submit.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <DynamicServiceForm fields={detail.fields} mode="preview" />
-            <div className="space-y-2.5 pt-2">
-              <Button asChild className="bg-brand-gradient w-full text-white">
-                <Link href={`/dashboard/projects/new?service=${encodeURIComponent(detail.slug)}`}>
-                  Proceed to Brief Submission
-                </Link>
-              </Button>
-              <Button asChild variant="outline" className="w-full">
-                <Link href={`/contact?service=${encodeURIComponent(detail.title)}`}>
-                  Ask Questions First (No Sign-Up Needed)
-                </Link>
-              </Button>
-              <p className="text-muted-foreground text-center text-xs leading-relaxed">
-                Prefer to verify scope or build trust before creating an account? Message us
-                directly.
-              </p>
-            </div>
+          <CardContent>
+            <ServiceBriefDraftCard
+              serviceSlug={detail.slug}
+              serviceTitle={detail.title}
+              fields={detail.fields}
+            />
           </CardContent>
         </Card>
       </div>

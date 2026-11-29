@@ -1,5 +1,6 @@
 export interface PublicEnv {
   NEXT_PUBLIC_SITE_URL: string;
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY?: string;
 }
 
 export interface ServerEnv {
@@ -7,6 +8,8 @@ export interface ServerEnv {
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
   CONTACT_NOTIFICATION_EMAIL?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_HOSTNAMES?: string;
 }
 
 function readRuntimeEnv(key: string): string | undefined {
@@ -21,6 +24,7 @@ export function getPublicEnv(): PublicEnv {
 
   return {
     NEXT_PUBLIC_SITE_URL: siteUrl,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: readRuntimeEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY"),
   };
 }
 
@@ -30,6 +34,9 @@ export function getServerEnv(): ServerEnv {
     RESEND_API_KEY: readRuntimeEnv("RESEND_API_KEY"),
     RESEND_FROM_EMAIL: readRuntimeEnv("RESEND_FROM_EMAIL"),
     CONTACT_NOTIFICATION_EMAIL: readRuntimeEnv("CONTACT_NOTIFICATION_EMAIL"),
+    TURNSTILE_SECRET_KEY:
+      readRuntimeEnv("TURNSTILE_SECRET_KEY") ?? readRuntimeEnv("TURNSTILE_SECRET"),
+    TURNSTILE_HOSTNAMES: readRuntimeEnv("TURNSTILE_HOSTNAMES"),
   };
 }
 

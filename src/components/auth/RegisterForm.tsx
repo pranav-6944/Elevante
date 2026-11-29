@@ -9,17 +9,22 @@ import { AlertCircle, Loader2, UserPlus } from "lucide-react";
 import { registerAction } from "@/actions/auth.actions";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
+import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function RegisterForm() {
+export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string | null } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
   const safeNext = sanitizeRedirectPath(nextParam, "/dashboard");
+  const effectiveSiteKey =
+    turnstileSiteKey?.trim() || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const {
@@ -40,27 +45,37 @@ export function RegisterForm() {
 
   async function onSubmit(values: RegisterInput) {
     setServerError(null);
-    const res = await registerAction(values);
+    try {
+      const res = await registerAction({
+        ...values,
+        ...(effectiveSiteKey ? { turnstileToken } : {}),
+      });
 
-    if (!res.ok) {
-      if (res.error.fieldErrors) {
-        for (const [field, messages] of Object.entries(res.error.fieldErrors)) {
-          if (field in values && messages[0]) {
-            setError(field as keyof RegisterInput, { message: messages[0] });
+      if (!res.ok) {
+        if (res.error.fieldErrors) {
+          for (const [field, messages] of Object.entries(res.error.fieldErrors)) {
+            if (field in values && messages[0]) {
+              setError(field as keyof RegisterInput, { message: messages[0] });
+            }
           }
         }
+        setServerError(res.error.message);
+        return;
       }
-      setServerError(res.error.message);
-      return;
-    }
 
-    if (res.data.requiresEmailVerification) {
-      router.push(`/verify-email?email=${encodeURIComponent(res.data.email)}`);
-      return;
-    }
+      if (res.data.requiresEmailVerification) {
+        router.push(`/verify-email?email=${encodeURIComponent(res.data.email)}`);
+        return;
+      }
 
-    router.push(safeNext);
-    router.refresh();
+      router.push(safeNext);
+      router.refresh();
+    } finally {
+      if (effectiveSiteKey) {
+        setTurnstileResetNonce((n) => n + 1);
+        setTurnstileToken("");
+      }
+    }
   }
 
   return (
@@ -149,9 +164,18 @@ export function RegisterForm() {
             ) : null}
           </div>
 
+          {effectiveSiteKey ? (
+            <TurnstileWidget
+              siteKey={effectiveSiteKey}
+              action="register"
+              onTokenChange={setTurnstileToken}
+              resetNonce={turnstileResetNonce}
+            />
+          ) : null}
+
           <Button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || (Boolean(effectiveSiteKey) && !turnstileToken)}
             className="bg-brand-gradient w-full text-white hover:opacity-95"
           >
             {isSubmitting ? (

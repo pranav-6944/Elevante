@@ -37,6 +37,8 @@ test("Cloudflare environment files, wrangler config, and .gitignore protect secr
     "RESEND_API_KEY",
     "RESEND_FROM_EMAIL",
     "CONTACT_NOTIFICATION_EMAIL",
+    "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
+    "TURNSTILE_SECRET_KEY",
   ]) {
     assert.ok(envExample.includes(`${key}=`), `Missing ${key} in .env.example`);
     assert.ok(devVarsExample.includes(`${key}=`), `Missing ${key} in .dev.vars.example`);
@@ -162,6 +164,7 @@ test("client components stay isolated from server-only secrets and source files 
     "AUTH_SECRET",
     "RESEND_API_KEY",
     "CONTACT_NOTIFICATION_EMAIL",
+    "TURNSTILE_SECRET_KEY",
   ];
   const secretPatterns = [
     /re_[A-Za-z0-9]{20,}/,

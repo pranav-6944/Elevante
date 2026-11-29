@@ -40,6 +40,7 @@ export const contactEnquirySchema = z.object({
     .min(20, "Please share at least 20 characters about your project or enquiry.")
     .max(3000, "Message must be 3,000 characters or fewer."),
   website: z.string().max(0, "Spam check failed.").optional().or(z.literal("")),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 export type ContactEnquiryInput = z.infer<typeof contactEnquirySchema>;

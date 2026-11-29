@@ -30,6 +30,8 @@ import {
 } from "@/lib/email/resend";
 import { extractClientIp } from "@/lib/security/ip";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
+import { verifyTurnstileRequest } from "@/lib/security/turnstile";
+import type { TurnstileAction } from "@/lib/security/turnstile-core";
 import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   forgotPasswordSchema,
@@ -67,6 +69,22 @@ async function resolveRequestMeta() {
   }
 }
 
+async function enforceTurnstileOrFail(
+  token: string | undefined,
+  expectedAction: TurnstileAction,
+  ipAddress: string
+): Promise<ActionResult<never> | null> {
+  const verdict = await verifyTurnstileRequest({
+    token,
+    expectedAction,
+    remoteIp: ipAddress,
+  });
+  if (!verdict.ok) {
+    return fail("FORBIDDEN", verdict.message);
+  }
+  return null;
+}
+
 export async function registerAction(
   rawInput: RegisterInput
 ): Promise<ActionResult<{ email: string; requiresEmailVerification: boolean }>> {
@@ -82,6 +100,13 @@ export async function registerAction(
     const { NEXT_PUBLIC_SITE_URL } = getPublicEnv();
     const emailNormalized = parsed.data.email.trim().toLowerCase();
     const { ipAddress, userAgent } = await resolveRequestMeta();
+
+    const turnstileError = await enforceTurnstileOrFail(
+      parsed.data.turnstileToken,
+      "register",
+      ipAddress
+    );
+    if (turnstileError) return turnstileError;
 
     await enforceRateLimit({
       key: `register:${ipAddress}`,
@@ -204,6 +229,13 @@ export async function loginAction(
     const emailNormalized = parsed.data.email.trim().toLowerCase();
     const { ipAddress, userAgent } = await resolveRequestMeta();
 
+    const turnstileError = await enforceTurnstileOrFail(
+      parsed.data.turnstileToken,
+      "login",
+      ipAddress
+    );
+    if (turnstileError) return turnstileError;
+
     await enforceRateLimit({
       key: `login:${ipAddress}:${emailNormalized}`,
       maxRequests: 15,
@@ -293,6 +325,13 @@ export async function forgotPasswordAction(
   try {
     const emailNormalized = parsed.data.email.trim().toLowerCase();
     const { ipAddress } = await resolveRequestMeta();
+    const turnstileError = await enforceTurnstileOrFail(
+      parsed.data.turnstileToken,
+      "forgot_password",
+      ipAddress
+    );
+    if (turnstileError) return turnstileError;
+
     await enforceRateLimit({
       key: `forgot_password:${ipAddress}`,
       maxRequests: 8,
@@ -384,12 +423,13 @@ export async function resetPasswordAction(
 }
 
 export async function resendVerificationAction(
-  email: string
+  email: string,
+  turnstileToken?: string
 ): Promise<ActionResult<{ sent: true }>> {
   const unconfigured = await ensureAuthConfigured();
   if (unconfigured) return unconfigured;
 
-  const parsed = forgotPasswordSchema.safeParse({ email });
+  const parsed = forgotPasswordSchema.safeParse({ email, turnstileToken });
   if (!parsed.success) {
     return { ok: false, error: normalizeActionError(parsed.error) };
   }
@@ -397,6 +437,13 @@ export async function resendVerificationAction(
   try {
     const emailNormalized = parsed.data.email.trim().toLowerCase();
     const { ipAddress } = await resolveRequestMeta();
+    const turnstileError = await enforceTurnstileOrFail(
+      parsed.data.turnstileToken,
+      "verify_email",
+      ipAddress
+    );
+    if (turnstileError) return turnstileError;
+
     await enforceRateLimit({
       key: `resend_verify:${ipAddress}`,
       maxRequests: 6,

@@ -1,5 +1,6 @@
 import { AGENCY_CONTACT } from "@/lib/content/public-defaults";
 import { getEmailConfigStatus } from "@/lib/email/resend";
+import { getTurnstileSiteKey } from "@/lib/security/turnstile";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
 
@@ -13,11 +14,15 @@ export const metadata = buildMetadata({
 });
 
 export default async function ForgotPasswordPage() {
-  const emailStatus = await getEmailConfigStatus();
+  const [emailStatus, turnstileSiteKey] = await Promise.all([
+    getEmailConfigStatus(),
+    getTurnstileSiteKey(),
+  ]);
   return (
     <ForgotPasswordForm
       emailReady={emailStatus.readyForExternalRecipients}
       supportEmail={AGENCY_CONTACT.email}
+      turnstileSiteKey={turnstileSiteKey}
     />
   );
 }

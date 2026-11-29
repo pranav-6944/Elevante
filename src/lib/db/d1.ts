@@ -10,6 +10,10 @@ export interface RuntimeCloudflareEnv {
   RESEND_FROM_EMAIL?: string;
   CONTACT_NOTIFICATION_EMAIL?: string;
   NEXT_PUBLIC_SITE_URL?: string;
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SECRET?: string;
+  TURNSTILE_HOSTNAMES?: string;
 }
 
 export async function getOptionalCloudflareEnv(): Promise<RuntimeCloudflareEnv | null> {

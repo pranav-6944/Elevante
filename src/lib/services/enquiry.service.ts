@@ -2,6 +2,7 @@ import "server-only";
 import { execRun, isD1Configured } from "@/lib/db/d1";
 import { sendEnquiryNotificationEmail } from "@/lib/email/resend";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
+import { verifyTurnstileRequest } from "@/lib/security/turnstile";
 import { AppError } from "@/lib/utils/errors";
 import { contactEnquirySchema } from "@/lib/validations/enquiry";
 
@@ -15,6 +16,15 @@ export async function submitPublicEnquiry({
   const parsed = contactEnquirySchema.safeParse(rawBody);
   if (!parsed.success) {
     throw parsed.error;
+  }
+
+  const turnstileCheck = await verifyTurnstileRequest({
+    token: parsed.data.turnstileToken,
+    expectedAction: "contact",
+    remoteIp: clientIp,
+  });
+  if (!turnstileCheck.ok) {
+    throw new AppError("FORBIDDEN", turnstileCheck.message, 403);
   }
 
   if (!(await isD1Configured())) {

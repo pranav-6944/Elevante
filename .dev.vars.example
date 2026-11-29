@@ -6,4 +6,7 @@ AUTH_SECRET=replace-with-at-least-32-character-random-secret
 RESEND_API_KEY=
 RESEND_FROM_EMAIL="ELEVANTE <noreply@yourdomain.com>"
 CONTACT_NOTIFICATION_EMAIL=elevante529@gmail.com
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+TURNSTILE_HOSTNAMES=localhost,127.0.0.1
 

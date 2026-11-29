@@ -1,8 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, FileUp, Paperclip, X } from "lucide-react";
+import { CheckCircle2, Clock, FileUp, Paperclip, X } from "lucide-react";
+import {
+  clearServiceBriefDraft,
+  parseServiceBriefDraftRaw,
+  readServiceBriefDraftRaw,
+  subscribeBriefDraft,
+} from "@/lib/services/brief-draft";
 import type { PortalServiceOption } from "@/lib/services/portal.service";
 import { resolveUploadLimits, type UploadLimits } from "@/lib/storage/limits";
 import { formatFileSize, formatMoneyMinor } from "@/lib/utils/format";
@@ -59,6 +65,18 @@ export function StartProjectForm({ services, initialSlug, uploadLimits }: StartP
     () => services.find((s) => s.id === selectedServiceId) ?? services[0],
     [services, selectedServiceId]
   );
+
+  const [resetCount, setResetCount] = useState(0);
+  const rawDraft = useSyncExternalStore(
+    subscribeBriefDraft,
+    () => readServiceBriefDraftRaw(selectedService.slug),
+    () => null
+  );
+  const restoredDraft = useMemo(
+    () => parseServiceBriefDraftRaw(selectedService.slug, rawDraft)?.dynamicResponses,
+    [rawDraft, selectedService.slug]
+  );
+  const draftSyncKey = `${selectedService.id}:${resetCount}:${restoredDraft ? "restored" : "empty"}`;
 
   const priceLabel = formatMoneyMinor(selectedService.startingPriceMinor, selectedService.currency);
 
@@ -210,6 +228,7 @@ export function StartProjectForm({ services, initialSlug, uploadLimits }: StartP
         return;
       }
 
+      clearServiceBriefDraft(selectedService.slug);
       router.push(`/dashboard/projects/${json.data.id}`);
       router.refresh();
     } catch {
@@ -351,12 +370,36 @@ export function StartProjectForm({ services, initialSlug, uploadLimits }: StartP
             to our private storage vault.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          {restoredDraft ? (
+            <div className="bg-background flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 px-3.5 py-2.5 text-xs">
+              <span className="text-foreground inline-flex items-center gap-1.5 font-medium">
+                <CheckCircle2 className="text-brand-green size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Restored your saved brief answers from the service page—review, attach any files,
+                  and submit.
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearServiceBriefDraft(selectedService.slug);
+                  setResetCount((c) => c + 1);
+                }}
+                className="text-muted-foreground hover:text-foreground underline"
+              >
+                Reset
+              </button>
+            </div>
+          ) : null}
+
           <DynamicServiceForm
             key={selectedService.id}
             fields={selectedService.fields}
             mode="submit"
             submitLabel="Submit Project Request"
+            initialValues={restoredDraft}
+            draftSyncKey={draftSyncKey}
             fileMap={fieldFiles}
             onFileFieldChange={handleFieldFilesChange}
             externalSubmitting={submitting}
