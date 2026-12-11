@@ -20,6 +20,12 @@ export const registerSchema = z
     companyName: z.string().trim().max(120).optional().or(z.literal("")),
     password: passwordPolicy,
     confirmPassword: z.string().min(1, "Please confirm your password."),
+    acceptLegalTerms: z
+      .boolean()
+      .refine(
+        (val) => val === true,
+        "Please accept the Privacy Policy, Terms & Conditions, and Acceptable Use Policy."
+      ),
     turnstileToken: z.string().max(2048).optional(),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -30,6 +36,7 @@ export const registerSchema = z
 export const loginSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address.").max(160),
   password: z.string().min(1, "Password is required.").max(128),
+  acceptLegalTerms: z.boolean().optional(),
   turnstileToken: z.string().max(2048).optional(),
 });
 
@@ -42,6 +49,7 @@ export const resetPasswordSchema = z
   .object({
     password: passwordPolicy,
     confirmPassword: z.string().min(1, "Please confirm your new password."),
+    acceptLegalTerms: z.boolean().optional(),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match.",

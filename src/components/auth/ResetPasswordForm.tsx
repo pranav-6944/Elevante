@@ -3,47 +3,69 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { resetPasswordAction } from "@/actions/auth.actions";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/validations/auth";
+import { LegalConsentCheckbox } from "@/components/auth/LegalConsentCheckbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 
 export function ResetPasswordForm({
   title = "Choose a New Password",
   continueHref = "/dashboard",
+  requiresLegalAcceptance = false,
 }: {
   title?: string;
   continueHref?: string;
+  requiresLegalAcceptance?: boolean;
 }) {
   const router = useRouter();
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [consentRequired, setConsentRequired] = useState(requiresLegalAcceptance);
 
   const {
     register,
+    control,
     handleSubmit,
+    setError,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<ResetPasswordInput>({
     resolver: zodResolver(resetPasswordSchema),
-    defaultValues: { password: "", confirmPassword: "" },
+    defaultValues: {
+      password: "",
+      confirmPassword: "",
+      acceptLegalTerms: !requiresLegalAcceptance,
+    },
   });
 
   async function onSubmit(values: ResetPasswordInput) {
     setStatus(null);
+    if (consentRequired && values.acceptLegalTerms !== true) {
+      setError("acceptLegalTerms", {
+        message: "Please accept the Privacy Policy, Terms & Conditions, and Acceptable Use Policy.",
+      });
+      return;
+    }
+
     const res = await resetPasswordAction(values);
 
     if (!res.ok) {
+      if (res.error.fieldErrors?.acceptLegalTerms?.length) {
+        setConsentRequired(true);
+        setError("acceptLegalTerms", { message: res.error.fieldErrors.acceptLegalTerms[0] });
+      }
       setStatus({ type: "error", message: res.error.message });
       return;
     }
 
     reset();
+    setConsentRequired(false);
     setStatus({
       type: "success",
       message: "Your password has been updated securely.",
@@ -75,10 +97,10 @@ export function ResetPasswordForm({
 
           <div className="space-y-2">
             <Label htmlFor="reset-password">New Password</Label>
-            <Input
+            <PasswordInput
               id="reset-password"
-              type="password"
               autoComplete="new-password"
+              placeholder="Min 8 chars, letters + numbers"
               aria-invalid={Boolean(errors.password)}
               {...register("password")}
             />
@@ -89,10 +111,10 @@ export function ResetPasswordForm({
 
           <div className="space-y-2">
             <Label htmlFor="reset-confirm">Confirm New Password</Label>
-            <Input
+            <PasswordInput
               id="reset-confirm"
-              type="password"
               autoComplete="new-password"
+              placeholder="Re-enter new password"
               aria-invalid={Boolean(errors.confirmPassword)}
               {...register("confirmPassword")}
             />
@@ -100,6 +122,22 @@ export function ResetPasswordForm({
               <p className="text-destructive text-xs">{errors.confirmPassword.message}</p>
             ) : null}
           </div>
+
+          {consentRequired ? (
+            <Controller
+              name="acceptLegalTerms"
+              control={control}
+              render={({ field }) => (
+                <LegalConsentCheckbox
+                  id="reset-legal"
+                  checked={field.value === true}
+                  onCheckedChange={field.onChange}
+                  error={errors.acceptLegalTerms?.message}
+                  emphasisText="Account activation agreement: I accept the"
+                />
+              )}
+            />
+          ) : null}
 
           <Button
             type="submit"

@@ -1,6 +1,7 @@
 import "server-only";
 import { execRun, isD1Configured } from "@/lib/db/d1";
 import { sendEnquiryNotificationEmail } from "@/lib/email/resend";
+import { assessProhibitedContentRisk } from "@/lib/security/compliance";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { verifyTurnstileRequest } from "@/lib/security/turnstile";
 import { AppError } from "@/lib/utils/errors";
@@ -40,6 +41,15 @@ export async function submitPublicEnquiry({
     maxRequests: 5,
     windowSeconds: 900,
   });
+
+  const riskVerdict = assessProhibitedContentRisk([
+    parsed.data.subject,
+    parsed.data.serviceInterest,
+    parsed.data.message,
+  ]);
+  if (!riskVerdict.ok) {
+    throw new AppError("FORBIDDEN", riskVerdict.message, 403);
+  }
 
   const enquiryId = crypto.randomUUID();
   const nowIso = new Date().toISOString();

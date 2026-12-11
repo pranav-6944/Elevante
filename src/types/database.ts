@@ -116,6 +116,8 @@ export type Database = {
           avatar_path: string | null;
           is_active: boolean;
           last_seen_at: string | null;
+          terms_accepted_at: string | null;
+          terms_version: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -130,6 +132,8 @@ export type Database = {
           avatar_path?: string | null;
           is_active?: boolean;
           last_seen_at?: string | null;
+          terms_accepted_at?: string | null;
+          terms_version?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -144,6 +148,8 @@ export type Database = {
           avatar_path?: string | null;
           is_active?: boolean;
           last_seen_at?: string | null;
+          terms_accepted_at?: string | null;
+          terms_version?: string | null;
           created_at?: string;
           updated_at?: string;
         };

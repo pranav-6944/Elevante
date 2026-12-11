@@ -108,6 +108,8 @@ function mapProfileRow(row: Record<string, unknown>): ProfileRow {
     avatar_path: (row.avatar_path as string | null) ?? null,
     is_active: toBool(row.is_active),
     last_seen_at: (row.last_seen_at as string | null) ?? null,
+    terms_accepted_at: (row.terms_accepted_at as string | null) ?? null,
+    terms_version: (row.terms_version as string | null) ?? null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };

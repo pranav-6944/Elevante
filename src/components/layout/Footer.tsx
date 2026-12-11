@@ -159,13 +159,24 @@ export function Footer() {
 
         {/* Bottom Copyright & Legal */}
         <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-white/10 py-6 text-xs text-slate-400 sm:flex-row sm:items-center">
-          <p>&copy; 2026 {BRAND.legalName}. All rights reserved.</p>
+          <div className="space-y-1">
+            <p>&copy; 2026 {BRAND.legalName}. All rights reserved.</p>
+            <p className="text-[11px] text-slate-400/80">
+              India IT Act &amp; DPDP Compliant &bull; Grievance &amp; Abuse Desk:{" "}
+              <a href={`mailto:${AGENCY_CONTACT.email}`} className="underline hover:text-white">
+                {AGENCY_CONTACT.email}
+              </a>
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-5">
             <Link href="/privacy-policy" className="transition-colors hover:text-white">
               Privacy Policy
             </Link>
             <Link href="/terms" className="transition-colors hover:text-white">
               Terms &amp; Conditions
+            </Link>
+            <Link href="/terms#acceptable-use" className="transition-colors hover:text-white">
+              Acceptable Use &amp; Legal
             </Link>
           </div>
         </div>

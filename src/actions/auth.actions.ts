@@ -29,9 +29,11 @@ import {
   sendVerificationEmail,
 } from "@/lib/email/resend";
 import { extractClientIp } from "@/lib/security/ip";
+import { LEGAL_POLICY_VERSION, needsLegalPolicyAcceptance } from "@/lib/security/compliance";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { verifyTurnstileRequest } from "@/lib/security/turnstile";
 import type { TurnstileAction } from "@/lib/security/turnstile-core";
+import { recordAuditLog } from "@/lib/services/audit.service";
 import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import {
   forgotPasswordSchema,
@@ -46,6 +48,7 @@ import {
   type UpdateProfileInput,
 } from "@/lib/validations/auth";
 import type { ActionResult, UserRole } from "@/types";
+import type { Json } from "@/types/database";
 
 async function ensureAuthConfigured(): Promise<ActionResult<never> | null> {
   if (!(await isD1Configured()) || !(await resolveAuthSecret())) {
@@ -141,8 +144,8 @@ export async function registerAction(
       db
         .prepare(
           `INSERT INTO profiles (
-             id, role_id, full_name, email, company_name, is_active, created_at, updated_at
-           ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)`
+             id, role_id, full_name, email, company_name, is_active, terms_accepted_at, terms_version, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?6, ?6)`
         )
         .bind(
           userId,
@@ -150,7 +153,8 @@ export async function registerAction(
           parsed.data.fullName.trim(),
           emailNormalized,
           parsed.data.companyName?.trim() || null,
-          nowIso
+          nowIso,
+          LEGAL_POLICY_VERSION
         ),
       db
         .prepare(
@@ -197,11 +201,37 @@ export async function registerAction(
         );
       }
 
+      await recordAuditLog({
+        actorId: userId,
+        actorEmail: emailNormalized,
+        action: "legal.terms_accepted",
+        entityType: "profile",
+        entityId: userId,
+        newValues: {
+          version: LEGAL_POLICY_VERSION,
+          flow: "register",
+          ip: ipAddress,
+        } as unknown as Json,
+      });
+
       return ok({
         email: emailNormalized,
         requiresEmailVerification: true,
       });
     }
+
+    await recordAuditLog({
+      actorId: userId,
+      actorEmail: emailNormalized,
+      action: "legal.terms_accepted",
+      entityType: "profile",
+      entityId: userId,
+      newValues: {
+        version: LEGAL_POLICY_VERSION,
+        flow: "register",
+        ip: ipAddress,
+      } as unknown as Json,
+    });
 
     await createUserSession({ userId, ipAddress, userAgent });
     return ok({
@@ -245,6 +275,8 @@ export async function loginAction(
     const userRow = await queryOne<{
       id: string;
       is_active: number | boolean;
+      terms_accepted_at: string | null;
+      terms_version: string | null;
       role_slug: string;
       password_hash: string;
       password_salt: string;
@@ -254,6 +286,8 @@ export async function loginAction(
       `SELECT
          p.id,
          p.is_active,
+         p.terms_accepted_at,
+         p.terms_version,
          r.slug AS role_slug,
          c.password_hash,
          c.password_salt,
@@ -291,6 +325,42 @@ export async function loginAction(
         "FORBIDDEN",
         "Please verify your email address before signing in. Check your inbox or request a new link."
       );
+    }
+
+    const requiresConsent = needsLegalPolicyAcceptance({
+      termsAcceptedAt: userRow.terms_accepted_at,
+      termsVersion: userRow.terms_version,
+    });
+    if (requiresConsent && parsed.data.acceptLegalTerms !== true) {
+      return fail(
+        "FORBIDDEN",
+        "First-time sign-in requires accepting ELEVANTE's Privacy Policy, Terms & Conditions, and Acceptable Use Policy below.",
+        {
+          acceptLegalTerms: [
+            "Please tick the agreement checkbox below to complete your first-time sign-in.",
+          ],
+        }
+      );
+    }
+
+    if (requiresConsent) {
+      const consentNowIso = new Date().toISOString();
+      await execRun(
+        `UPDATE profiles SET terms_accepted_at = ?1, terms_version = ?2, updated_at = ?1 WHERE id = ?3`,
+        [consentNowIso, LEGAL_POLICY_VERSION, userRow.id]
+      );
+      await recordAuditLog({
+        actorId: userRow.id,
+        actorEmail: emailNormalized,
+        action: "legal.terms_accepted",
+        entityType: "profile",
+        entityId: userRow.id,
+        newValues: {
+          version: LEGAL_POLICY_VERSION,
+          flow: "first_login",
+          ip: ipAddress,
+        } as unknown as Json,
+      });
     }
 
     await createUserSession({
@@ -400,8 +470,22 @@ export async function resetPasswordAction(
 
   try {
     const user = await requireAuth();
+    const requiresConsent = needsLegalPolicyAcceptance(user);
+    if (requiresConsent && parsed.data.acceptLegalTerms !== true) {
+      return fail(
+        "VALIDATION_ERROR",
+        "Please tick the Privacy Policy & Terms agreement to finish setting your password.",
+        {
+          acceptLegalTerms: [
+            "Please accept the Privacy Policy, Terms & Conditions, and Acceptable Use Policy.",
+          ],
+        }
+      );
+    }
+
     const { hash, salt, iterations } = await hashPassword(parsed.data.password);
     const nowIso = new Date().toISOString();
+    const { ipAddress } = await resolveRequestMeta();
 
     await execRun(
       `UPDATE auth_credentials
@@ -409,6 +493,25 @@ export async function resetPasswordAction(
        WHERE user_id = ?5`,
       [hash, salt, iterations, nowIso, user.id]
     );
+
+    if (requiresConsent) {
+      await execRun(
+        `UPDATE profiles SET terms_accepted_at = ?1, terms_version = ?2, updated_at = ?1 WHERE id = ?3`,
+        [nowIso, LEGAL_POLICY_VERSION, user.id]
+      );
+      await recordAuditLog({
+        actorId: user.id,
+        actorEmail: user.email,
+        action: "legal.terms_accepted",
+        entityType: "profile",
+        entityId: user.id,
+        newValues: {
+          version: LEGAL_POLICY_VERSION,
+          flow: "password_setup",
+          ip: ipAddress,
+        } as unknown as Json,
+      });
+    }
 
     const currentToken = await getRawSessionTokenFromCookies();
     await revokeUserSessions({

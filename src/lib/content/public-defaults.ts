@@ -260,46 +260,71 @@ export const PUBLIC_FAQS: FaqEntry[] = [
 
 export const PRIVACY_SECTIONS = [
   {
-    title: "1. Information We Collect",
-    body: "When you submit a contact enquiry, register for the Client Portal, or request a project quotation, ELEVANTE collects information you directly provide, including your name, email address, phone number, company name, project requirements, and uploaded reference files.",
+    id: "collection",
+    title: "1. Data Fiduciary Notice & Information We Collect",
+    body: "ELEVANTE Digital Solutions ('ELEVANTE', operating from Pune, Maharashtra, India) collects information you directly provide when submitting enquiries, creating an account, setting up credentials, or managing project requests — including your full name, email address, phone number, company/organization, technical project specifications, payment UTR references, and uploaded project files. We process data strictly for declared, legitimate service purposes in accordance with India's Digital Personal Data Protection Act, 2023 (DPDP Act), India's Information Technology Act, 2000, the EU/UK GDPR, and CCPA/CPRA.",
   },
   {
-    title: "2. How We Use Your Information",
-    body: "We use your information strictly to evaluate project enquiries, prepare quotations, communicate regarding active engagements, deliver project files, maintain security and audit trails, and send essential transactional notifications.",
+    id: "consent-purpose",
+    title: "2. Explicit Consent, Audit Proof & How We Use Data",
+    body: "You explicitly consent to our Privacy Policy, Terms & Conditions, and Acceptable Use Policy upon registration or first-time portal sign-in. ELEVANTE records a verifiable consent timestamp (terms_accepted_at), policy version, and security metadata strictly to maintain contractual audit trails, prepare quotations, fulfill deliverables, verify milestone UPI payments, enforce anti-spam Turnstile checks, and deliver essential transactional alerts.",
   },
   {
-    title: "3. Data Isolation & File Protection",
-    body: "Client accounts, project briefs, messages, and deliverables are protected through server-side role-based authorization checks and signed session verification. Private project files are stored separately from public website media and served only after authenticated project ownership checks.",
+    id: "isolation-cookies",
+    title: "3. Tenant Isolation, Security Controls & Essential Cookies",
+    body: "Passwords are hashed with PBKDF2-SHA256, and Client Portal sessions rely strictly on signed HTTP-only cookies (elevante_session) plus server-side role-based access control (RBAC). Uploaded project files are stored outside public web paths and served exclusively after authenticated project ownership verification. ELEVANTE does not deploy invasive third-party advertising trackers or sell personal information.",
   },
   {
-    title: "4. Third-Party Infrastructure",
-    body: "ELEVANTE operates on managed edge cloud infrastructure including Cloudflare Workers (application hosting), Cloudflare D1 & R2 (database and file storage), and Resend (transactional email delivery). We do not sell customer data to third parties.",
+    id: "infrastructure",
+    title: "4. Cloud Processors & International Transfers",
+    body: "ELEVANTE relies on reputable edge cloud infrastructure providers including Cloudflare (application runtime, Workers, Turnstile bot protection, D1/R2 encrypted storage) and Resend (verified domain transactional email delivery). Where international routing occurs across global edge nodes, contractual and technical encryption safeguards apply.",
   },
   {
-    title: "5. Retention & Contact",
-    body: "Project records and deliverables are retained to support ongoing client access, revision history, and legal compliance. To request updates or deletion of your account information, contact us at elevante529@gmail.com.",
+    id: "retention-law",
+    title: "5. Retention, Statutory Compliance & Law Enforcement",
+    body: "Account, quotation, invoice/receipt, and security audit logs are retained for active service delivery, dispute resolution, and mandatory statutory record-keeping under Indian tax, corporate, and cyber-security directives (including CERT-In / IT Act compliance). We may preserve or disclose account records when strictly compelled by valid Indian or competent international court orders, subpoenas, or cybercrime investigations.",
+  },
+  {
+    id: "rights-grievance",
+    title: "6. Data Principal Rights & Grievance Officer (India IT Rules 2021 / DPDP / GDPR)",
+    body: "Under India's DPDP Act 2023, EU/UK GDPR, and CCPA/CPRA, you have the right to request a summary of your personal data, seek correction/updates, nominate a representative (DPDP), or request account deactivation and deletion (subject to mandatory legal/tax retention obligations). Direct all privacy, deletion, or grievance inquiries to our Grievance & Compliance Desk at elevante529@gmail.com (Pune, Maharashtra, India). Per IT (Intermediary Guidelines) Rules 2021, grievances are acknowledged within 24 hours and resolved within 15 days.",
   },
 ];
 
 export const TERMS_SECTIONS = [
   {
-    title: "1. Scope, Quotation & Verified UPI Settlement",
-    body: "Submitting an enquiry or project brief through ELEVANTE initiates a scope review and does not constitute a binding service contract until ELEVANTE issues a written quotation and both parties confirm scope, timeline, and fees. All project settlements follow a 50% advance / 50% completion schedule processed digitally via verified UPI inside the ELEVANTE Client Portal; Cash on Delivery (COD) is not accepted.",
+    id: "scope-settlement",
+    title: "1. Quotation-First Contract Scope & Verified Digital UPI Settlement (No COD)",
+    body: "Submitting an enquiry or project brief on ELEVANTE initiates a technical feasibility review and does not create a binding service contract until ELEVANTE issues a formal written quotation and you confirm acceptance inside the Client Portal. Accepted engagements follow a 50% advance milestone before work begins and 50% balance milestone upon delivery preview, payable digitally via verified UPI inside your private portal. Cash on Delivery (COD) is strictly not accepted.",
   },
   {
-    title: "2. Client Responsibilities & Reference Materials",
-    body: "Clients agree to provide accurate project requirements, timely feedback during clarification and review stages, and only upload reference files, brand assets, or data they have lawful authority to share.",
+    id: "client-warranties",
+    title: "2. Client Authority & Lawfulness Warranties",
+    body: "By registering, signing in, or submitting any brief, text, domain, dataset, design file, or API credential, you represent and warrant that (a) you are at least 18 years old or legally authorized to contract, (b) all materials shared are accurate and lawfully licensed or owned by you without infringing copyright, trademark, trade secret, or privacy rights of any third party, and (c) your intended project and downstream operation comply with all applicable Indian and international laws.",
   },
   {
-    title: "3. Deliverables & Revisions",
-    body: "Deliverables, milestone schedules, and included revision rounds are defined per project in the approved quotation. Requests beyond the agreed scope may require an updated quotation revision prior to execution.",
+    id: "acceptable-use",
+    title: "3. Acceptable Use & Strict Prohibition of Illegal Activities",
+    body: "In strict compliance with India's Information Technology Act, 2000, IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 (Rule 3(1)(b)), the Bharatiya Nyaya Sanhita (BNS), Copyright Act 1957, US DMCA / CFAA, and international anti-cybercrime & sanctions frameworks (including UN / OFAC restrictions), users MUST NOT use ELEVANTE to request, upload, host, automate, or facilitate: phishing pages, credential harvesters, malware, ransomware, keyloggers, DDoS/spam tools, unauthorized scraping or account bypasses, fraudulent investment or fake KYC/government portals, counterfeit IDs/invoices/goods, non-consensual deepfakes, CSAM, money laundering, unlicensed gambling/narcotics, impersonation, hate speech, or any unlawful activity.",
   },
   {
-    title: "4. Intellectual Property",
-    body: "Upon completion and settlement of agreed engagement terms, ownership or licensing of custom project deliverables transfers to the client as specified in the project quotation, excluding reusable open-source libraries and pre-existing agency tooling.",
+    id: "no-liability-indemnity",
+    title: "4. Zero Liability Shield for User Misuse & Client Indemnification",
+    body: "ELEVANTE operates strictly as an independent technical engineering and design provider executing specifications supplied by clients. ELEVANTE IS NOT RESPONSIBLE OR LIABLE FOR ANY ILLEGAL ACTIVITY, REGULATORY VIOLATION, FRAUD, INTELLECTUAL PROPERTY INFRINGEMENT, DATA BREACH ON CLIENT-HOSTED INFRASTRUCTURE, OR UNLAWFUL BUSINESS CONDUCT PERFORMED BY ANY CLIENT, ACCOUNT HOLDER, OR THIRD PARTY THROUGH OR AFTER USING DELIVERABLES. You agree to fully defend, indemnify, and hold harmless ELEVANTE Digital Solutions, its founders, staff, and service partners from any claims, regulatory penalties, damages, government notices, and reasonable legal fees arising from your submissions, instructions, or downstream use of any delivered website, application, script, AI workflow, or brand asset.",
   },
   {
-    title: "5. Platform Acceptable Use",
-    body: "Users must not attempt unauthorized access to other customer accounts, probe private endpoints, upload malicious files, or disrupt platform availability. Accounts violating security boundaries may be suspended immediately.",
+    id: "enforcement-cooperation",
+    title: "5. Immediate Rejection, Account Termination & Law Enforcement Cooperation",
+    body: "ELEVANTE deploys automated and manual abuse screening and reserves the unconditional right to refuse any brief, suspend or permanently terminate offending accounts, delete malicious files without refund, and issue DMCA/IP takedowns upon actual knowledge or lawful notice. Where unlawful conduct, cybercrime, or statutory violation is suspected or reported, ELEVANTE preserves relevant audit trails (consent timestamps, IP hashes, briefs, and logs) and cooperates fully with CERT-In, Indian Cyber Crime Police, Indian courts, and competent international regulatory authorities.",
+  },
+  {
+    id: "deliverables-compliance",
+    title: "6. Intellectual Property, Revisions & Downstream Regulatory Responsibility",
+    body: "Deliverables, milestone schedules, and included revision rounds are governed by each accepted quotation. Full IP rights in custom project deliverables transfer to the client upon verified completion of all milestone payments, excluding third-party open-source packages and pre-existing agency templates/tooling. Clients remain solely responsible for compliance, business licensing, GST/tax filings, domain legalities, cookie/privacy disclosures, and payment compliance on their deployed production properties.",
+  },
+  {
+    id: "governing-law-grievance",
+    title: "7. Grievance Redressal, Abuse Reporting & Governing Jurisdiction (India)",
+    body: "These Terms and any dispute arising from ELEVANTE's platform or services are governed by the laws of India, with exclusive jurisdiction vested in competent courts in Pune, Maharashtra, India (subject only to mandatory non-waivable consumer law rights in your jurisdiction). To report illegal usage, copyright infringement (DMCA / Indian Copyright Act), or submit a formal grievance, contact the ELEVANTE Grievance & Compliance Desk at elevante529@gmail.com (acknowledged within 24 hours; resolved within 15 days per IT Rules, 2021).",
   },
 ];

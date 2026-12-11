@@ -3,18 +3,20 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Loader2, UserPlus } from "lucide-react";
 import { registerAction } from "@/actions/auth.actions";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
+import { LegalConsentCheckbox } from "@/components/auth/LegalConsentCheckbox";
 import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 
 export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string | null } = {}) {
   const router = useRouter();
@@ -29,6 +31,7 @@ export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string |
 
   const {
     register,
+    control,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
@@ -40,6 +43,7 @@ export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string |
       companyName: "",
       password: "",
       confirmPassword: "",
+      acceptLegalTerms: false,
     },
   });
 
@@ -137,9 +141,8 @@ export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string |
 
           <div className="space-y-2">
             <Label htmlFor="reg-password">Password</Label>
-            <Input
+            <PasswordInput
               id="reg-password"
-              type="password"
               autoComplete="new-password"
               placeholder="Min 8 chars, letters + numbers"
               aria-invalid={Boolean(errors.password)}
@@ -152,10 +155,10 @@ export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string |
 
           <div className="space-y-2">
             <Label htmlFor="reg-confirm">Confirm Password</Label>
-            <Input
+            <PasswordInput
               id="reg-confirm"
-              type="password"
               autoComplete="new-password"
+              placeholder="Re-enter your password"
               aria-invalid={Boolean(errors.confirmPassword)}
               {...register("confirmPassword")}
             />
@@ -163,6 +166,19 @@ export function RegisterForm({ turnstileSiteKey }: { turnstileSiteKey?: string |
               <p className="text-destructive text-xs">{errors.confirmPassword.message}</p>
             ) : null}
           </div>
+
+          <Controller
+            name="acceptLegalTerms"
+            control={control}
+            render={({ field }) => (
+              <LegalConsentCheckbox
+                id="reg-legal"
+                checked={field.value === true}
+                onCheckedChange={field.onChange}
+                error={errors.acceptLegalTerms?.message}
+              />
+            )}
+          />
 
           {effectiveSiteKey ? (
             <TurnstileWidget

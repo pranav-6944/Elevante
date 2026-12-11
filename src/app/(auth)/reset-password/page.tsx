@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AlertCircle } from "lucide-react";
 import { getDefaultHomeForRole } from "@/lib/auth/rbac";
 import { getCurrentAuthProfile } from "@/lib/auth/session";
+import { needsLegalPolicyAcceptance } from "@/lib/security/compliance";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { ResetPasswordForm } from "@/components/auth/ResetPasswordForm";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -51,5 +52,10 @@ export default async function ResetPasswordPage() {
     );
   }
 
-  return <ResetPasswordForm continueHref={getDefaultHomeForRole(profile.role)} />;
+  return (
+    <ResetPasswordForm
+      continueHref={getDefaultHomeForRole(profile.role)}
+      requiresLegalAcceptance={needsLegalPolicyAcceptance(profile)}
+    />
+  );
 }

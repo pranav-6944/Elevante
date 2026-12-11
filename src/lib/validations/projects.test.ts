@@ -66,6 +66,13 @@ test("validateAttachmentMeta enforces MIME allowlist, extension match, byte limi
   });
   assert.equal(mismatchedExt.ok, false);
 
+  const disguisedExe = validateAttachmentMeta({
+    name: "invoice.exe.pdf",
+    type: "application/pdf",
+    size: 512,
+  });
+  assert.equal(disguisedExe.ok, false);
+
   const oversized = validateAttachmentMeta({
     name: "huge.zip",
     type: "application/zip",

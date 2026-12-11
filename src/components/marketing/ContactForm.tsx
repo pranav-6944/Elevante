@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -348,6 +349,18 @@ export function ContactForm({ turnstileSiteKey }: { turnstileSiteKey?: string | 
               No commitment required &bull; Free scope review
             </p>
           </div>
+          <p className="text-muted-foreground text-[11px] leading-relaxed">
+            By submitting an enquiry, you confirm it complies with Indian and international law and
+            agree to ELEVANTE&apos;s{" "}
+            <Link href="/privacy-policy" className="text-foreground underline">
+              Privacy Policy
+            </Link>{" "}
+            and{" "}
+            <Link href="/terms#acceptable-use" className="text-foreground underline">
+              Terms &amp; Acceptable Use Policy
+            </Link>
+            .
+          </p>
         </form>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { requireAuthOrRedirect } from "@/lib/auth/guards";
+import { needsLegalPolicyAcceptance } from "@/lib/security/compliance";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { ProfileSettingsForm } from "@/components/auth/ProfileSettingsForm";
 import { ResetPasswordForm } from "@/components/auth/ResetPasswordForm";
@@ -34,7 +35,10 @@ async function AccountSettingsContent() {
             jobTitle: profile.jobTitle ?? "",
           }}
         />
-        <ResetPasswordForm title="Change Password" />
+        <ResetPasswordForm
+          title="Change Password"
+          requiresLegalAcceptance={needsLegalPolicyAcceptance(profile)}
+        />
       </div>
     </div>
   );

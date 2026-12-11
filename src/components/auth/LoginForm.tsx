@@ -3,17 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertCircle, Loader2, LogIn } from "lucide-react";
+import { AlertCircle, Loader2, LogIn, ShieldCheck } from "lucide-react";
 import { loginAction } from "@/actions/auth.actions";
 import { loginSchema, type LoginInput } from "@/lib/validations/auth";
+import { LegalConsentCheckbox } from "@/components/auth/LegalConsentCheckbox";
 import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 
 const URL_ERROR_MESSAGES: Record<string, string> = {
   auth_callback_failed: "Your authentication session could not be verified. Please sign in again.",
@@ -31,18 +33,20 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey?: string | nu
     turnstileSiteKey?.trim() || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || "";
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
+  const [showFirstTimeConsent, setShowFirstTimeConsent] = useState(false);
   const [serverError, setServerError] = useState<string | null>(
     urlError ? (URL_ERROR_MESSAGES[urlError] ?? "Authentication failed. Please try again.") : null
   );
 
   const {
     register,
+    control,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: "", password: "", acceptLegalTerms: false },
   });
   const registerHref = nextParam ? `/register?next=${encodeURIComponent(nextParam)}` : "/register";
   const showVerifyHint = serverError?.toLowerCase().includes("verify your email");
@@ -59,6 +63,10 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey?: string | nu
       );
 
       if (!res.ok) {
+        if (res.error.fieldErrors?.acceptLegalTerms?.length) {
+          setShowFirstTimeConsent(true);
+          setError("acceptLegalTerms", { message: res.error.fieldErrors.acceptLegalTerms[0] });
+        }
         if (res.error.fieldErrors) {
           for (const [field, messages] of Object.entries(res.error.fieldErrors)) {
             if ((field === "email" || field === "password") && messages[0]) {
@@ -91,9 +99,15 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey?: string | nu
       <CardContent>
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
           {serverError ? (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" />
-              <AlertTitle>Sign-in issue</AlertTitle>
+            <Alert variant={showFirstTimeConsent ? "default" : "destructive"}>
+              {showFirstTimeConsent ? (
+                <ShieldCheck className="text-primary size-4" />
+              ) : (
+                <AlertCircle className="size-4" />
+              )}
+              <AlertTitle>
+                {showFirstTimeConsent ? "First-time policy confirmation" : "Sign-in issue"}
+              </AlertTitle>
               <AlertDescription className="space-y-1.5">
                 <p>{serverError}</p>
                 {showVerifyHint ? (
@@ -132,9 +146,8 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey?: string | nu
                 Forgot password?
               </Link>
             </div>
-            <Input
+            <PasswordInput
               id="login-password"
-              type="password"
               autoComplete="current-password"
               aria-invalid={Boolean(errors.password)}
               {...register("password")}
@@ -143,6 +156,34 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey?: string | nu
               <p className="text-destructive text-xs">{errors.password.message}</p>
             ) : null}
           </div>
+
+          {showFirstTimeConsent ? (
+            <Controller
+              name="acceptLegalTerms"
+              control={control}
+              render={({ field }) => (
+                <LegalConsentCheckbox
+                  id="login-legal"
+                  checked={field.value === true}
+                  onCheckedChange={field.onChange}
+                  error={errors.acceptLegalTerms?.message}
+                  emphasisText="First-time sign-in agreement: I accept the"
+                />
+              )}
+            />
+          ) : (
+            <p className="text-muted-foreground text-[11px] leading-relaxed">
+              Protected session &amp; compliance: first-time users must confirm the{" "}
+              <Link href="/privacy-policy" className="text-foreground underline">
+                Privacy Policy
+              </Link>{" "}
+              and{" "}
+              <Link href="/terms" className="text-foreground underline">
+                Terms &amp; Acceptable Use
+              </Link>
+              .
+            </p>
+          )}
 
           {effectiveSiteKey ? (
             <TurnstileWidget

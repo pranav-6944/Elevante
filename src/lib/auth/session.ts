@@ -29,6 +29,8 @@ export interface AuthProfile {
   role: UserRole;
   roleName: string;
   isActive: boolean;
+  termsAcceptedAt: string | null;
+  termsVersion: string | null;
   permissions: string[];
 }
 
@@ -42,6 +44,8 @@ interface SessionProfileRow {
   company_name: string | null;
   job_title: string | null;
   is_active: number | boolean;
+  terms_accepted_at: string | null;
+  terms_version: string | null;
   role_id: string;
   role_slug: string;
   role_name: string;
@@ -103,6 +107,8 @@ export async function getCurrentAuthProfile(): Promise<AuthProfile | null> {
        p.company_name,
        p.job_title,
        p.is_active,
+       p.terms_accepted_at,
+       p.terms_version,
        p.role_id,
        r.slug AS role_slug,
        r.name AS role_name
@@ -142,6 +148,8 @@ export async function getCurrentAuthProfile(): Promise<AuthProfile | null> {
     role,
     roleName: row.role_name,
     isActive: toBool(row.is_active),
+    termsAcceptedAt: row.terms_accepted_at ?? null,
+    termsVersion: row.terms_version ?? null,
     permissions,
   };
 }

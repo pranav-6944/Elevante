@@ -20,6 +20,7 @@ import {
   validateAttachmentMeta,
 } from "@/lib/validations/projects";
 import { DynamicServiceForm } from "@/components/services/DynamicServiceForm";
+import { LegalConsentCheckbox } from "@/components/auth/LegalConsentCheckbox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,8 @@ export function StartProjectForm({
   const [fieldFiles, setFieldFiles] = useState<Record<string, File[]>>({});
   const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const [coreErrors, setCoreErrors] = useState<Record<string, string>>({});
+  const [legalConfirmed, setLegalConfirmed] = useState(false);
+  const [legalError, setLegalError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -176,6 +179,15 @@ export function StartProjectForm({
   async function handleSubmit(dynamicValues: Record<string, unknown>) {
     setSubmitError(null);
     setCoreErrors({});
+    setLegalError(null);
+
+    if (!legalConfirmed) {
+      setLegalError(
+        "Please confirm that your project brief and uploaded files comply with our Terms & Acceptable Use Policy."
+      );
+      setSubmitError("Please tick the lawful project & legal compliance confirmation below.");
+      return;
+    }
 
     const coreCheck = createProjectRequestSchema.safeParse({
       serviceId: selectedService.id,
@@ -529,6 +541,17 @@ export function StartProjectForm({
                     </AlertDescription>
                   </Alert>
                 ) : null}
+
+                <LegalConsentCheckbox
+                  id="proj-legal"
+                  checked={legalConfirmed}
+                  onCheckedChange={(checked) => {
+                    setLegalConfirmed(checked);
+                    if (checked) setLegalError(null);
+                  }}
+                  error={legalError ?? undefined}
+                  emphasisText="Lawful project & upload warranty: I accept the"
+                />
               </div>
             }
           />

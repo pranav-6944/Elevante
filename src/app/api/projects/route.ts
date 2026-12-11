@@ -13,6 +13,7 @@ import {
   toBool,
 } from "@/lib/db/d1";
 import { sendProjectSubmittedEmails } from "@/lib/email/resend";
+import { assessProhibitedContentRisk } from "@/lib/security/compliance";
 import { extractClientIp } from "@/lib/security/ip";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -77,6 +78,28 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { ok: false, error: normalizeActionError(parsed.error) },
         { status: 400 }
+      );
+    }
+
+    const dynamicTextValues = Object.values(parsed.data.dynamicResponses ?? {}).flatMap((val) =>
+      typeof val === "string"
+        ? [val]
+        : Array.isArray(val)
+          ? val.filter((item): item is string => typeof item === "string")
+          : []
+    );
+    const riskVerdict = assessProhibitedContentRisk([
+      parsed.data.title,
+      parsed.data.summary,
+      ...dynamicTextValues,
+    ]);
+    if (!riskVerdict.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: { code: "FORBIDDEN", message: riskVerdict.message },
+        },
+        { status: 403 }
       );
     }
 

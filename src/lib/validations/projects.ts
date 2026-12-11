@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasDisguisedExecutableExtension } from "../security/compliance.ts";
 import {
   D1_MAX_FILE_BYTES,
   D1_MAX_TOTAL_UPLOAD_BYTES,
@@ -132,7 +133,21 @@ export function validateAttachmentMeta({
   size: number;
   maxBytes?: number;
 }): { ok: true; safeName: string } | { ok: false; message: string } {
+  if (hasDisguisedExecutableExtension(name)) {
+    return {
+      ok: false,
+      message: `File "${name}" contains a blocked executable or script extension under ELEVANTE security policy.`,
+    };
+  }
+
   const safeName = sanitizeAttachmentFilename(name);
+  if (hasDisguisedExecutableExtension(safeName)) {
+    return {
+      ok: false,
+      message: `File "${safeName}" contains a blocked executable or script extension under ELEVANTE security policy.`,
+    };
+  }
+
   const dotIdx = safeName.lastIndexOf(".");
   const ext = dotIdx > 0 ? safeName.slice(dotIdx).toLowerCase() : "";
 
