@@ -1,3 +1,4 @@
+import { resolveServicePackages, type ServicePackageTier } from "@/lib/admin/presets";
 import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
 import { formatMoneyMinor } from "@/lib/utils/format";
 import {
@@ -64,6 +65,7 @@ export interface PublicServiceDetail extends PublicServiceCard {
   fullDescription: string;
   deliverables: string[];
   features: string[];
+  packages: ServicePackageTier[];
   seoTitle: string | null;
   seoDescription: string | null;
   fields: DynamicFieldSpec[];
@@ -104,6 +106,7 @@ function mapServiceRow(row: Record<string, unknown>): ServiceRow {
     deliverables: parseJsonValue<Json>(row.deliverables, []),
     features: parseJsonValue<Json>(row.features, []),
     tech_stack: toStringArray(row.tech_stack),
+    packages_json: parseJsonValue<Json>(row.packages_json, []),
     estimated_timeline: (row.estimated_timeline as string | null) ?? null,
     pricing_mode: String(row.pricing_mode) as PricingMode,
     starting_price_minor:
@@ -201,6 +204,8 @@ function mapTestimonialRow(row: Record<string, unknown>): TestimonialRow {
   return {
     id: String(row.id),
     portfolio_project_id: (row.portfolio_project_id as string | null) ?? null,
+    source_project_id: (row.source_project_id as string | null) ?? null,
+    customer_id: (row.customer_id as string | null) ?? null,
     author_name: String(row.author_name),
     author_role: (row.author_role as string | null) ?? null,
     company: (row.company as string | null) ?? null,
@@ -326,6 +331,16 @@ export async function getPublishedServiceBySlug(slug: string): Promise<PublicSer
 
     if (!category) return null;
 
+    const deliverables = toStringArray(svc.deliverables);
+    const packages = resolveServicePackages({
+      packagesJson: svc.packages_json,
+      title: svc.title,
+      pricingMode: svc.pricing_mode,
+      startingPriceMinor: svc.starting_price_minor,
+      estimatedTimeline: svc.estimated_timeline,
+      deliverables,
+    });
+
     return {
       id: svc.id,
       categoryId: svc.category_id,
@@ -335,8 +350,9 @@ export async function getPublishedServiceBySlug(slug: string): Promise<PublicSer
       slug: svc.slug,
       shortDescription: svc.short_description,
       fullDescription: svc.full_description,
-      deliverables: toStringArray(svc.deliverables),
+      deliverables,
       features: toStringArray(svc.features),
+      packages,
       techStack: svc.tech_stack,
       estimatedTimeline: svc.estimated_timeline,
       pricingMode: svc.pricing_mode,

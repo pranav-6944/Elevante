@@ -1,8 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  Save,
+  Sparkles,
+  Star,
+  Trash2,
+  Wand2,
+} from "lucide-react";
 import {
   deletePortfolioProjectAction,
   deleteTestimonialAction,
@@ -10,6 +22,13 @@ import {
   upsertPortfolioProjectAction,
   upsertTestimonialAction,
 } from "@/actions/portfolio.actions";
+import {
+  CASE_STUDY_TEMPLATES,
+  GOOD_TESTIMONIAL_RATINGS,
+  INDUSTRY_OPTIONS,
+  TESTIMONIAL_TEMPLATES,
+} from "@/lib/admin/presets";
+import type { AdminPortfolioClientSource } from "@/lib/services/admin.service";
 import type {
   MediaAssetRow,
   PortfolioProjectRow,
@@ -34,641 +53,1042 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 
+const CUSTOM_INDUSTRY_VALUE = "__custom__";
+
+function normalizeGoodRatingValue(rating: number | null): string {
+  if (rating === null || !Number.isFinite(rating)) return "5.0";
+  const clamped = Math.max(3, Math.min(5, Math.round(rating * 2) / 2));
+  return clamped.toFixed(1);
+}
+
 export function PortfolioManagerClient({
-  projects,
+  portfolio,
   testimonials,
   services,
   mediaAssets,
+  clientSources,
 }: {
-  projects: PortfolioProjectRow[];
+  portfolio: PortfolioProjectRow[];
   testimonials: TestimonialRow[];
   services: ServiceRow[];
   mediaAssets: MediaAssetRow[];
+  clientSources: AdminPortfolioClientSource[];
 }) {
   const router = useRouter();
-  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
-    null
-  );
-  const [busy, setBusy] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // Portfolio form state
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [clientName, setClientName] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [serviceId, setServiceId] = useState("");
-  const [coverMediaId, setCoverMediaId] = useState("");
-  const [summary, setSummary] = useState("");
-  const [challenge, setChallenge] = useState("");
-  const [solution, setSolution] = useState("");
-  const [outcomesText, setOutcomesText] = useState("");
-  const [techStackText, setTechStackText] = useState("");
-  const [liveUrl, setLiveUrl] = useState("");
-  const [displayOrder, setDisplayOrder] = useState(projects.length);
-  const [isFeatured, setIsFeatured] = useState(false);
-  const [isPublished, setIsPublished] = useState(false);
-  const [seoTitle, setSeoTitle] = useState("");
-  const [seoDescription, setSeoDescription] = useState("");
+  // Portfolio Case Study State
+  const [pfEditingId, setPfEditingId] = useState<string | null>(null);
+  const [pfSourceProjectId, setPfSourceProjectId] = useState("");
+  const [pfTemplateId, setPfTemplateId] = useState("");
+  const [pfTitle, setPfTitle] = useState("");
+  const [pfSlug, setPfSlug] = useState("");
+  const [pfServiceId, setPfServiceId] = useState("");
+  const [pfClientName, setPfClientName] = useState("");
+  const [pfIndustrySelect, setPfIndustrySelect] = useState<string>(INDUSTRY_OPTIONS[0]);
+  const [pfCustomIndustry, setPfCustomIndustry] = useState("");
+  const [pfSummary, setPfSummary] = useState("");
+  const [pfChallenge, setPfChallenge] = useState("");
+  const [pfSolution, setPfSolution] = useState("");
+  const [pfOutcomesText, setPfOutcomesText] = useState("");
+  const [pfTechStackText, setPfTechStackText] = useState("");
+  const [pfLiveUrl, setPfLiveUrl] = useState("");
+  const [pfCoverMediaId, setPfCoverMediaId] = useState("");
+  const [pfOrder, setPfOrder] = useState(0);
+  const [pfFeatured, setPfFeatured] = useState(false);
+  const [pfPublished, setPfPublished] = useState(false);
+  const [pfSeoTitle, setPfSeoTitle] = useState("");
+  const [pfSeoDesc, setPfSeoDesc] = useState("");
 
-  // Testimonial form state
+  // Testimonial State
   const [tEditingId, setTEditingId] = useState<string | null>(null);
-  const [tProjectId, setTProjectId] = useState("");
+  const [tSourceProjectId, setTSourceProjectId] = useState("");
+  const [tCustomerId, setTCustomerId] = useState("");
+  const [tTemplateId, setTTemplateId] = useState("");
+  const [tPortfolioId, setTPortfolioId] = useState("");
   const [tAuthorName, setTAuthorName] = useState("");
   const [tAuthorRole, setTAuthorRole] = useState("");
   const [tCompany, setTCompany] = useState("");
   const [tQuote, setTQuote] = useState("");
-  const [tRating, setTRating] = useState("5");
-  const [tOrder, setTOrder] = useState(testimonials.length);
+  const [tRating, setTRating] = useState<string>("5.0");
+  const [tOrder, setTOrder] = useState(0);
   const [tFeatured, setTFeatured] = useState(false);
-  const [tPublished, setTPublished] = useState(false);
+  const [tPublished, setTPublished] = useState(true);
 
-  function startEditTestimonial(t: TestimonialRow) {
-    setTEditingId(t.id);
-    setTProjectId(t.portfolio_project_id ?? "");
-    setTAuthorName(t.author_name);
-    setTAuthorRole(t.author_role ?? "");
-    setTCompany(t.company ?? "");
-    setTQuote(t.quote);
-    setTRating(t.rating ? String(t.rating) : "");
-    setTOrder(t.display_order);
-    setTFeatured(t.is_featured);
-    setTPublished(t.is_published);
-    setFeedback(null);
-  }
+  const clientReviewsPending = useMemo(
+    () => testimonials.filter((t) => !t.is_published && Boolean(t.source_project_id)),
+    [testimonials]
+  );
+
+  const resolvedIndustry =
+    pfIndustrySelect === CUSTOM_INDUSTRY_VALUE ? pfCustomIndustry.trim() : pfIndustrySelect;
 
   function resetPortfolioForm() {
-    setEditingId(null);
-    setTitle("");
-    setSlug("");
-    setClientName("");
-    setIndustry("");
-    setServiceId("");
-    setCoverMediaId("");
-    setSummary("");
-    setChallenge("");
-    setSolution("");
-    setOutcomesText("");
-    setTechStackText("");
-    setLiveUrl("");
-    setDisplayOrder(projects.length);
-    setIsFeatured(false);
-    setIsPublished(false);
-    setSeoTitle("");
-    setSeoDescription("");
+    setPfEditingId(null);
+    setPfSourceProjectId("");
+    setPfTemplateId("");
+    setPfTitle("");
+    setPfSlug("");
+    setPfServiceId("");
+    setPfClientName("");
+    setPfIndustrySelect(INDUSTRY_OPTIONS[0]);
+    setPfCustomIndustry("");
+    setPfSummary("");
+    setPfChallenge("");
+    setPfSolution("");
+    setPfOutcomesText("");
+    setPfTechStackText("");
+    setPfLiveUrl("");
+    setPfCoverMediaId("");
+    setPfOrder(0);
+    setPfFeatured(false);
+    setPfPublished(false);
+    setPfSeoTitle("");
+    setPfSeoDesc("");
   }
 
-  function startEditPortfolio(row: PortfolioProjectRow) {
-    setEditingId(row.id);
-    setTitle(row.title);
-    setSlug(row.slug);
-    setClientName(row.client_name ?? "");
-    setIndustry(row.industry ?? "");
-    setServiceId(row.service_id ?? "");
-    setCoverMediaId(row.cover_media_id ?? "");
-    setSummary(row.summary);
-    setChallenge(row.challenge ?? "");
-    setSolution(row.solution ?? "");
-    setOutcomesText(
-      Array.isArray(row.outcomes)
-        ? row.outcomes.filter((v): v is string => typeof v === "string").join("\n")
-        : ""
+  function loadPortfolioItem(p: PortfolioProjectRow) {
+    setPfEditingId(p.id);
+    setPfSourceProjectId("");
+    setPfTemplateId("");
+    setPfTitle(p.title);
+    setPfSlug(p.slug);
+    setPfServiceId(p.service_id ?? "");
+    setPfClientName(p.client_name ?? "");
+    const ind = p.industry ?? INDUSTRY_OPTIONS[0];
+    if ((INDUSTRY_OPTIONS as readonly string[]).includes(ind)) {
+      setPfIndustrySelect(ind);
+      setPfCustomIndustry("");
+    } else {
+      setPfIndustrySelect(CUSTOM_INDUSTRY_VALUE);
+      setPfCustomIndustry(ind);
+    }
+    setPfSummary(p.summary);
+    setPfChallenge(p.challenge ?? "");
+    setPfSolution(p.solution ?? "");
+    setPfOutcomesText(Array.isArray(p.outcomes) ? (p.outcomes as string[]).join("\n") : "");
+    setPfTechStackText((p.tech_stack ?? []).join(", "));
+    setPfLiveUrl(p.live_url ?? "");
+    setPfCoverMediaId(p.cover_media_id ?? "");
+    setPfOrder(p.display_order);
+    setPfFeatured(p.is_featured);
+    setPfPublished(p.is_published);
+    setPfSeoTitle(p.seo_title ?? "");
+    setPfSeoDesc(p.seo_description ?? "");
+  }
+
+  function handleSelectClientSourceForCaseStudy(projectId: string) {
+    if (projectId === "__none__") {
+      setPfSourceProjectId("");
+      return;
+    }
+    const src = clientSources.find((c) => c.projectId === projectId);
+    if (!src) return;
+
+    setPfSourceProjectId(src.projectId);
+    setPfServiceId(src.serviceId);
+    setPfTitle(src.title);
+    setPfSlug(slugify(src.title));
+    setPfClientName(src.companyName || src.customerName);
+    setPfSummary(src.summary.replace(/\s+/g, " ").trim().slice(0, 460));
+    if (src.techStack.length > 0) {
+      setPfTechStackText(src.techStack.join(", "));
+    }
+    if (src.deliverables.length > 0 && !pfOutcomesText.trim()) {
+      setPfOutcomesText(src.deliverables.join("\n"));
+    }
+    setPfSeoTitle(`${src.title} | ELEVANTE Case Study`.slice(0, 110));
+    setPfSeoDesc(src.summary.replace(/\s+/g, " ").trim().slice(0, 155));
+    setNotice(`Auto-filled brief details from ${src.projectCode} (${src.customerName}).`);
+  }
+
+  function handleApplyCaseStudyTemplate(templateId: string) {
+    if (templateId === "__none__") {
+      setPfTemplateId("");
+      return;
+    }
+    const tpl = CASE_STUDY_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+
+    setPfTemplateId(tpl.id);
+    setPfIndustrySelect(tpl.industry);
+    setPfCustomIndustry("");
+    setPfChallenge(tpl.challenge);
+    setPfSolution(tpl.solution);
+    setPfOutcomesText(tpl.outcomes.join("\n"));
+    if (!pfTechStackText.trim()) {
+      setPfTechStackText(tpl.techStack.join(", "));
+    }
+    setNotice(`Applied "${tpl.label}" template — customize specific client results if needed.`);
+  }
+
+  function generateCaseStudySeo() {
+    if (!pfTitle.trim()) return;
+    setPfSeoTitle(`${pfTitle.trim()} — ${resolvedIndustry} Case Study | ELEVANTE`.slice(0, 115));
+    setPfSeoDesc(
+      (
+        pfSummary.trim() ||
+        `${pfTitle.trim()} engineered by ELEVANTE for ${pfClientName || "enterprise clients"}.`
+      ).slice(0, 155)
     );
-    setTechStackText((row.tech_stack ?? []).join(", "));
-    setLiveUrl(row.live_url ?? "");
-    setDisplayOrder(row.display_order);
-    setIsFeatured(row.is_featured);
-    setIsPublished(row.is_published);
-    setSeoTitle(row.seo_title ?? "");
-    setSeoDescription(row.seo_description ?? "");
-    setFeedback(null);
   }
 
-  async function handleSavePortfolio(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setFeedback(null);
-
-    const res = await upsertPortfolioProjectAction({
-      ...(editingId ? { id: editingId } : {}),
-      serviceId,
-      title,
-      slug,
-      clientName,
-      industry,
-      summary,
-      challenge,
-      solution,
-      outcomes: outcomesText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      techStack: techStackText
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      liveUrl,
-      coverMediaId,
-      displayOrder,
-      isFeatured,
-      isPublished,
-      seoTitle,
-      seoDescription,
-    });
-
-    setBusy(false);
-    if (!res.ok) {
-      setFeedback({ type: "error", message: res.error.message });
-      return;
-    }
-
-    setFeedback({
-      type: "success",
-      message: editingId ? "Portfolio case study updated." : "Portfolio case study created.",
-    });
-    resetPortfolioForm();
-    router.refresh();
-  }
-
-  async function handleSaveTestimonial(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setFeedback(null);
-
-    const res = await upsertTestimonialAction({
-      ...(tEditingId ? { id: tEditingId } : {}),
-      portfolioProjectId: tProjectId,
-      authorName: tAuthorName,
-      authorRole: tAuthorRole,
-      company: tCompany,
-      quote: tQuote,
-      rating: tRating ? Number(tRating) : null,
-      displayOrder: tOrder,
-      isFeatured: tFeatured,
-      isPublished: tPublished,
-    });
-
-    setBusy(false);
-    if (!res.ok) {
-      setFeedback({ type: "error", message: res.error.message });
-      return;
-    }
-
+  function resetTestimonialForm() {
     setTEditingId(null);
-    setTProjectId("");
+    setTSourceProjectId("");
+    setTCustomerId("");
+    setTTemplateId("");
+    setTPortfolioId("");
     setTAuthorName("");
     setTAuthorRole("");
     setTCompany("");
     setTQuote("");
-    setTRating("5");
+    setTRating("5.0");
+    setTOrder(0);
     setTFeatured(false);
-    setTPublished(false);
-    setFeedback({ type: "success", message: "Testimonial saved and cache updated." });
-    router.refresh();
+    setTPublished(true);
+  }
+
+  function loadTestimonial(t: TestimonialRow) {
+    setTEditingId(t.id);
+    setTSourceProjectId(t.source_project_id ?? "");
+    setTCustomerId(t.customer_id ?? "");
+    setTTemplateId("");
+    setTPortfolioId(t.portfolio_project_id ?? "");
+    setTAuthorName(t.author_name);
+    setTAuthorRole(t.author_role ?? "");
+    setTCompany(t.company ?? "");
+    setTQuote(t.quote);
+    setTRating(normalizeGoodRatingValue(t.rating));
+    setTOrder(t.display_order);
+    setTFeatured(t.is_featured);
+    setTPublished(t.is_published);
+  }
+
+  function handleSelectClientForTestimonial(projectId: string) {
+    if (projectId === "__none__") {
+      setTSourceProjectId("");
+      setTCustomerId("");
+      return;
+    }
+    const src = clientSources.find((c) => c.projectId === projectId);
+    if (!src) return;
+
+    setTSourceProjectId(src.projectId);
+    setTCustomerId(src.customerId);
+    setTAuthorName(src.customerName);
+    setTCompany(src.companyName ?? "");
+    if (src.jobTitle) {
+      setTAuthorRole(src.jobTitle);
+    }
+    if (src.existingCaseStudyId && !tPortfolioId) {
+      setTPortfolioId(src.existingCaseStudyId);
+    }
+    if (tTemplateId) {
+      const tpl = TESTIMONIAL_TEMPLATES.find((x) => x.id === tTemplateId);
+      if (tpl) {
+        setTQuote(tpl.quoteTemplate.replace("{service}", src.serviceTitle));
+      }
+    }
+    setNotice(`Auto-fetched client details for ${src.customerName} (${src.projectCode}).`);
+  }
+
+  function handleApplyTestimonialTemplate(templateId: string) {
+    if (templateId === "__none__") {
+      setTTemplateId("");
+      return;
+    }
+    const tpl = TESTIMONIAL_TEMPLATES.find((x) => x.id === templateId);
+    if (!tpl) return;
+
+    setTTemplateId(tpl.id);
+    const linkedSource = clientSources.find((c) => c.projectId === tSourceProjectId);
+    const serviceName = linkedSource?.serviceTitle || "digital engineering project";
+    setTQuote(tpl.quoteTemplate.replace("{service}", serviceName));
+    if (!tAuthorRole.trim()) {
+      setTAuthorRole(tpl.defaultRole);
+    }
+    setTRating(tpl.recommendedRating);
+    setNotice(`Applied "${tpl.label}" template cleanly.`);
+  }
+
+  async function savePortfolioProject(e: React.FormEvent) {
+    e.preventDefault();
+    setBusyKey("save_pf");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await upsertPortfolioProjectAction({
+        id: pfEditingId ?? undefined,
+        serviceId: pfServiceId || undefined,
+        sourceProjectId: pfSourceProjectId || undefined,
+        title: pfTitle,
+        slug: pfSlug,
+        clientName: pfClientName,
+        industry: resolvedIndustry,
+        summary: pfSummary,
+        challenge: pfChallenge,
+        solution: pfSolution,
+        outcomes: pfOutcomesText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        techStack: pfTechStackText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        liveUrl: pfLiveUrl,
+        coverMediaId: pfCoverMediaId || undefined,
+        displayOrder: pfOrder,
+        isFeatured: pfFeatured,
+        isPublished: pfPublished,
+        seoTitle: pfSeoTitle,
+        seoDescription: pfSeoDesc,
+      });
+
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+
+      setNotice(pfEditingId ? "Case study updated." : "Case study saved.");
+      resetPortfolioForm();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function togglePublish(p: PortfolioProjectRow) {
+    setBusyKey(`pub:${p.id}`);
+    setError(null);
+    try {
+      const res = await togglePortfolioPublishAction(p.id, p.slug, !p.is_published);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      router.refresh();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function removePortfolio(p: PortfolioProjectRow) {
+    setBusyKey(`del_pf:${p.id}`);
+    setError(null);
+    try {
+      const res = await deletePortfolioProjectAction(p.id, p.slug);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      if (pfEditingId === p.id) resetPortfolioForm();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function saveTestimonial(e: React.FormEvent) {
+    e.preventDefault();
+    setBusyKey("save_test");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await upsertTestimonialAction({
+        id: tEditingId ?? undefined,
+        portfolioProjectId: tPortfolioId || undefined,
+        sourceProjectId: tSourceProjectId || undefined,
+        customerId: tCustomerId || undefined,
+        authorName: tAuthorName,
+        authorRole: tAuthorRole,
+        company: tCompany,
+        quote: tQuote,
+        rating: Number(tRating),
+        displayOrder: tOrder,
+        isFeatured: tFeatured,
+        isPublished: tPublished,
+      });
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      setNotice(tEditingId ? "Testimonial updated." : "Testimonial saved.");
+      resetTestimonialForm();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function removeTestimonial(id: string) {
+    setBusyKey(`del_t:${id}`);
+    setError(null);
+    try {
+      const res = await deleteTestimonialAction(id);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      if (tEditingId === id) resetTestimonialForm();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
+    }
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-secondary text-xs font-semibold tracking-widest uppercase">
-          Public Case Studies & Proof
-        </p>
-        <h1 className="text-foreground text-3xl font-bold tracking-tight">
-          Portfolio & Testimonials
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          Portfolio Case Studies & Testimonials
         </h1>
+        <p className="text-muted-foreground text-sm">
+          Auto-fill from completed client projects, apply curated templates, and curate verified
+          3.0–5.0★ client reviews.
+        </p>
       </div>
 
-      {feedback ? (
-        <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
-          <AlertDescription>{feedback.message}</AlertDescription>
+      {error ? (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {notice ? (
+        <Alert>
+          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
 
       <Tabs defaultValue="portfolio" className="space-y-6">
-        <TabsList>
-          <TabsTrigger value="portfolio">Case Studies ({projects.length})</TabsTrigger>
-          <TabsTrigger value="testimonials">Testimonials ({testimonials.length})</TabsTrigger>
+        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
+          <TabsTrigger value="portfolio">Case Studies ({portfolio.length})</TabsTrigger>
+          <TabsTrigger value="testimonials">
+            Client Testimonials ({testimonials.length})
+            {clientReviewsPending.length > 0 ? (
+              <Badge variant="secondary" className="ml-1.5 px-1.5 text-[10px]">
+                {clientReviewsPending.length} draft
+              </Badge>
+            ) : null}
+          </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="portfolio" className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-          <Card className="bg-card h-fit">
-            <CardHeader>
-              <CardTitle className="text-lg">
-                {editingId ? "Edit Case Study" : "New Portfolio Project"}
-              </CardTitle>
-              <CardDescription>
-                Published case studies render directly on /portfolio and homepage Featured Work.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSavePortfolio} className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-title">Title</Label>
-                    <Input
-                      id="pf-title"
-                      required
-                      value={title}
-                      onChange={(e) => {
-                        setTitle(e.target.value);
-                        if (!editingId) setSlug(slugify(e.target.value));
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-slug">Slug</Label>
-                    <Input
-                      id="pf-slug"
-                      required
-                      value={slug}
-                      onChange={(e) => setSlug(slugify(e.target.value))}
-                    />
-                  </div>
+        {/* TAB 1: CASE STUDIES */}
+        <TabsContent value="portfolio">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <Card className="h-fit lg:col-span-6">
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-lg">
+                    {pfEditingId ? "Edit Case Study" : "Quick-Create Case Study"}
+                  </CardTitle>
+                  <CardDescription>
+                    Pick a client project to auto-fill details, then apply a structure template.
+                  </CardDescription>
                 </div>
+                {pfEditingId ? (
+                  <Button type="button" variant="outline" size="sm" onClick={resetPortfolioForm}>
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    New
+                  </Button>
+                ) : null}
+              </CardHeader>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+              <CardContent>
+                <form onSubmit={savePortfolioProject} className="space-y-4">
+                  {/* Auto-fetch Client Project + Template Picker */}
+                  <div className="bg-muted/35 grid gap-3 rounded-xl border p-3.5 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Sparkles className="text-primary h-3.5 w-3.5" />
+                        Auto-Fill from Client Project
+                      </Label>
+                      <Select
+                        value={pfSourceProjectId || "__none__"}
+                        onValueChange={handleSelectClientSourceForCaseStudy}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Choose a project..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Manual entry</SelectItem>
+                          {clientSources.map((src) => (
+                            <SelectItem key={src.projectId} value={src.projectId}>
+                              {src.projectCode} · {src.customerName} ({src.serviceTitle})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Wand2 className="text-accent h-3.5 w-3.5" />
+                        Apply Story Template
+                      </Label>
+                      <Select
+                        value={pfTemplateId || "__none__"}
+                        onValueChange={handleApplyCaseStudyTemplate}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select a narrative template..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Choose template...</SelectItem>
+                          {CASE_STUDY_TEMPLATES.map((tpl) => (
+                            <SelectItem key={tpl.id} value={tpl.id}>
+                              {tpl.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-title">Project Title</Label>
+                      <Input
+                        id="pf-title"
+                        value={pfTitle}
+                        onChange={(e) => {
+                          setPfTitle(e.target.value);
+                          if (!pfEditingId) setPfSlug(slugify(e.target.value));
+                        }}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-slug">URL Slug</Label>
+                      <Input
+                        id="pf-slug"
+                        value={pfSlug}
+                        onChange={(e) => setPfSlug(slugify(e.target.value))}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-client">Client Name</Label>
+                      <Input
+                        id="pf-client"
+                        value={pfClientName}
+                        onChange={(e) => setPfClientName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Industry Sector</Label>
+                      <Select value={pfIndustrySelect} onValueChange={setPfIndustrySelect}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {INDUSTRY_OPTIONS.map((ind) => (
+                            <SelectItem key={ind} value={ind}>
+                              {ind}
+                            </SelectItem>
+                          ))}
+                          <SelectItem value={CUSTOM_INDUSTRY_VALUE}>Other Industry...</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Linked Service</Label>
+                      <Select
+                        value={pfServiceId || "__none__"}
+                        onValueChange={(v) => setPfServiceId(v === "__none__" ? "" : v)}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="None" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">None</SelectItem>
+                          {services.map((s) => (
+                            <SelectItem key={s.id} value={s.id}>
+                              {s.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  {pfIndustrySelect === CUSTOM_INDUSTRY_VALUE ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-custom-ind">Custom Industry Label</Label>
+                      <Input
+                        id="pf-custom-ind"
+                        value={pfCustomIndustry}
+                        onChange={(e) => setPfCustomIndustry(e.target.value)}
+                        placeholder="e.g. Logistics & Supply Chain"
+                      />
+                    </div>
+                  ) : null}
+
                   <div className="space-y-1.5">
-                    <Label htmlFor="pf-client">Client Name</Label>
-                    <Input
-                      id="pf-client"
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
+                    <Label htmlFor="pf-summary">Executive Summary</Label>
+                    <Textarea
+                      id="pf-summary"
+                      rows={2}
+                      value={pfSummary}
+                      onChange={(e) => setPfSummary(e.target.value)}
+                      required
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-industry">Industry</Label>
-                    <Input
-                      id="pf-industry"
-                      value={industry}
-                      onChange={(e) => setIndustry(e.target.value)}
-                    />
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-challenge">Challenge (Template or Custom)</Label>
+                      <Textarea
+                        id="pf-challenge"
+                        rows={3}
+                        value={pfChallenge}
+                        onChange={(e) => setPfChallenge(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-solution">Solution Architecture</Label>
+                      <Textarea
+                        id="pf-solution"
+                        rows={3}
+                        value={pfSolution}
+                        onChange={(e) => setPfSolution(e.target.value)}
+                      />
+                    </div>
                   </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-outcomes">Outcomes (One per line)</Label>
+                      <Textarea
+                        id="pf-outcomes"
+                        rows={3}
+                        value={pfOutcomesText}
+                        onChange={(e) => setPfOutcomesText(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-stack">Tech Stack (Comma separated)</Label>
+                      <Input
+                        id="pf-stack"
+                        value={pfTechStackText}
+                        onChange={(e) => setPfTechStackText(e.target.value)}
+                        placeholder="Next.js, TypeScript, Cloudflare D1"
+                      />
+                      <div className="space-y-1.5 pt-2">
+                        <Label>Cover Media Asset</Label>
+                        <Select
+                          value={pfCoverMediaId || "__none__"}
+                          onValueChange={(v) => setPfCoverMediaId(v === "__none__" ? "" : v)}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="No Cover Selected" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">No Cover Selected</SelectItem>
+                            {mediaAssets.map((m) => (
+                              <SelectItem key={m.id} value={m.id}>
+                                {m.file_name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pf-url">Live Deployment URL</Label>
+                      <Input
+                        id="pf-url"
+                        value={pfLiveUrl}
+                        onChange={(e) => setPfLiveUrl(e.target.value)}
+                        placeholder="https://example.com"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label htmlFor="pf-seo">SEO Title</Label>
+                        <button
+                          type="button"
+                          onClick={generateCaseStudySeo}
+                          className="text-primary text-xs font-medium hover:underline"
+                        >
+                          Auto-Fill SEO
+                        </button>
+                      </div>
+                      <Input
+                        id="pf-seo"
+                        value={pfSeoTitle}
+                        onChange={(e) => setPfSeoTitle(e.target.value)}
+                        placeholder="Title | ELEVANTE Case Study"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <span className="text-xs font-medium">Featured</span>
+                      <Switch checked={pfFeatured} onCheckedChange={setPfFeatured} />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <span className="text-xs font-medium">Published</span>
+                      <Switch checked={pfPublished} onCheckedChange={setPfPublished} />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-1.5">
+                      <span className="text-xs font-medium">Order</span>
+                      <Input
+                        type="number"
+                        className="h-7 w-16 text-xs"
+                        value={pfOrder}
+                        onChange={(e) => setPfOrder(Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+
+                  <Button type="submit" disabled={busyKey !== null} className="w-full">
+                    <Save className="mr-2 h-4 w-4" />
+                    {busyKey === "save_pf"
+                      ? "Saving..."
+                      : pfEditingId
+                        ? "Update Case Study"
+                        : "Create Case Study"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card className="lg:col-span-6">
+              <CardHeader>
+                <CardTitle className="text-lg">
+                  Showcase Case Studies ({portfolio.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="max-h-[760px] space-y-3 overflow-y-auto pr-1">
+                {portfolio.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">
+                    No portfolio case studies created yet.
+                  </p>
+                ) : (
+                  portfolio.map((p) => (
+                    <div key={p.id} className="space-y-2 rounded-xl border p-4 text-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold">{p.title}</p>
+                            <Badge variant={p.is_published ? "default" : "secondary"}>
+                              {p.is_published ? "Published" : "Draft"}
+                            </Badge>
+                            {p.is_featured ? <Badge variant="outline">Featured</Badge> : null}
+                          </div>
+                          <p className="text-muted-foreground text-xs">
+                            {p.client_name || "Agency Showcase"} · {p.industry || "Digital"} ·
+                            /portfolio/{p.slug}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => loadPortfolioItem(p)}
+                          >
+                            <Pencil className="mr-1 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="outline"
+                            disabled={busyKey !== null}
+                            onClick={() => togglePublish(p)}
+                            title={p.is_published ? "Unpublish" : "Publish"}
+                          >
+                            {p.is_published ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="outline"
+                            disabled={busyKey !== null}
+                            onClick={() => removePortfolio(p)}
+                            title="Delete case study"
+                          >
+                            <Trash2 className="text-destructive h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="text-muted-foreground line-clamp-2 text-xs">{p.summary}</p>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        {/* TAB 2: TESTIMONIALS */}
+        <TabsContent value="testimonials">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <Card className="h-fit lg:col-span-5">
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-lg">
+                    {tEditingId ? "Edit Testimonial" : "Smart Testimonial Builder"}
+                  </CardTitle>
+                  <CardDescription>
+                    Auto-fetch verified client details & apply curated 3.0★–5.0★ (0.5 step)
+                    templates.
+                  </CardDescription>
                 </div>
+                {tEditingId ? (
+                  <Button type="button" variant="outline" size="sm" onClick={resetTestimonialForm}>
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    New
+                  </Button>
+                ) : null}
+              </CardHeader>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+              <CardContent>
+                <form onSubmit={saveTestimonial} className="space-y-4">
+                  <div className="bg-muted/35 space-y-3 rounded-xl border p-3.5">
+                    <div className="space-y-1.5">
+                      <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Sparkles className="text-primary h-3.5 w-3.5" />
+                        Auto-Fetch Client from Project
+                      </Label>
+                      <Select
+                        value={tSourceProjectId || "__none__"}
+                        onValueChange={handleSelectClientForTestimonial}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Choose client / completed project..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Manual author entry</SelectItem>
+                          {clientSources.map((src) => (
+                            <SelectItem key={src.projectId} value={src.projectId}>
+                              {src.customerName} · {src.projectCode} ({src.serviceTitle})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Wand2 className="text-accent h-3.5 w-3.5" />
+                        Pre-Written Review Template
+                      </Label>
+                      <Select
+                        value={tTemplateId || "__none__"}
+                        onValueChange={handleApplyTestimonialTemplate}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select a curated template..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Write manually</SelectItem>
+                          {TESTIMONIAL_TEMPLATES.map((tpl) => (
+                            <SelectItem key={tpl.id} value={tpl.id}>
+                              {tpl.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="t-author">Author Name</Label>
+                      <Input
+                        id="t-author"
+                        value={tAuthorName}
+                        onChange={(e) => setTAuthorName(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Verified Good Rating (3.0★ – 5.0★)</Label>
+                      <Select value={tRating} onValueChange={setTRating}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {GOOD_TESTIMONIAL_RATINGS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="t-role">Author Role</Label>
+                      <Input
+                        id="t-role"
+                        value={tAuthorRole}
+                        onChange={(e) => setTAuthorRole(e.target.value)}
+                        placeholder="Founder & CEO"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="t-company">Company</Label>
+                      <Input
+                        id="t-company"
+                        value={tCompany}
+                        onChange={(e) => setTCompany(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
                   <div className="space-y-1.5">
-                    <Label htmlFor="pf-service">Service Category</Label>
+                    <Label htmlFor="t-quote">Testimonial Quote</Label>
+                    <Textarea
+                      id="t-quote"
+                      rows={4}
+                      value={tQuote}
+                      onChange={(e) => setTQuote(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Link to Case Study (Optional)</Label>
                     <Select
-                      value={serviceId || "_none"}
-                      onValueChange={(v) => setServiceId(v === "_none" ? "" : v)}
+                      value={tPortfolioId || "__none__"}
+                      onValueChange={(v) => setTPortfolioId(v === "__none__" ? "" : v)}
                     >
-                      <SelectTrigger id="pf-service">
-                        <SelectValue />
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Standalone Testimonial" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="_none">Unlinked</SelectItem>
-                        {services.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.title}
+                        <SelectItem value="__none__">Standalone Testimonial</SelectItem>
+                        {portfolio.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.title}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-cover">Cover Media</Label>
-                    <Select
-                      value={coverMediaId || "_none"}
-                      onValueChange={(v) => setCoverMediaId(v === "_none" ? "" : v)}
-                    >
-                      <SelectTrigger id="pf-cover">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_none">None</SelectItem>
-                        {mediaAssets
-                          .filter((m) => m.media_type === "image")
-                          .map((m) => (
-                            <SelectItem key={m.id} value={m.id}>
-                              {m.file_name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="pf-summary">Summary</Label>
-                  <Textarea
-                    id="pf-summary"
-                    required
-                    rows={2}
-                    value={summary}
-                    onChange={(e) => setSummary(e.target.value)}
-                  />
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-challenge">Challenge</Label>
-                    <Textarea
-                      id="pf-challenge"
-                      rows={3}
-                      value={challenge}
-                      onChange={(e) => setChallenge(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-solution">Solution</Label>
-                    <Textarea
-                      id="pf-solution"
-                      rows={3}
-                      value={solution}
-                      onChange={(e) => setSolution(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-outcomes">Outcomes (1 per line)</Label>
-                    <Textarea
-                      id="pf-outcomes"
-                      rows={3}
-                      value={outcomesText}
-                      onChange={(e) => setOutcomesText(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-tech">Tech Stack (comma-separated)</Label>
-                    <Textarea
-                      id="pf-tech"
-                      rows={3}
-                      value={techStackText}
-                      onChange={(e) => setTechStackText(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-live">Live URL (Optional)</Label>
-                    <Input
-                      id="pf-live"
-                      placeholder="https://..."
-                      value={liveUrl}
-                      onChange={(e) => setLiveUrl(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-order">Display Order</Label>
-                    <Input
-                      id="pf-order"
-                      type="number"
-                      min={0}
-                      value={displayOrder}
-                      onChange={(e) => setDisplayOrder(Number(e.target.value) || 0)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-seot">SEO Title</Label>
-                    <Input
-                      id="pf-seot"
-                      value={seoTitle}
-                      onChange={(e) => setSeoTitle(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pf-seod">SEO Description</Label>
-                    <Input
-                      id="pf-seod"
-                      value={seoDescription}
-                      onChange={(e) => setSeoDescription(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-                    <Label htmlFor="pf-feat">Featured on Home</Label>
-                    <Switch id="pf-feat" checked={isFeatured} onCheckedChange={setIsFeatured} />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-                    <Label htmlFor="pf-pub">Published</Label>
-                    <Switch id="pf-pub" checked={isPublished} onCheckedChange={setIsPublished} />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <Button type="submit" disabled={busy} className="bg-brand-gradient text-white">
-                    <Plus className="size-4" aria-hidden="true" />
-                    <span>{editingId ? "Update Case Study" : "Save Case Study"}</span>
-                  </Button>
-                  {editingId ? (
-                    <Button type="button" variant="outline" onClick={resetPortfolioForm}>
-                      Cancel
-                    </Button>
-                  ) : null}
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-
-          <div className="space-y-3">
-            {projects.length === 0 ? (
-              <Card className="bg-card text-muted-foreground border-dashed p-10 text-center text-sm">
-                No portfolio case studies created yet.
-              </Card>
-            ) : (
-              projects.map((p) => (
-                <Card key={p.id} className="bg-card">
-                  <CardContent className="flex items-start justify-between gap-4 p-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={p.is_published ? "default" : "outline"}>
-                          {p.is_published ? "Published" : "Draft"}
-                        </Badge>
-                        {p.is_featured ? <Badge variant="secondary">Featured</Badge> : null}
-                      </div>
-                      <p className="text-foreground font-semibold">{p.title}</p>
-                      <p className="text-muted-foreground font-mono text-xs">/portfolio/{p.slug}</p>
-                      <p className="text-muted-foreground text-xs">{p.summary}</p>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <span className="text-xs font-medium">Featured</span>
+                      <Switch checked={tFeatured} onCheckedChange={setTFeatured} />
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Switch
-                        aria-label={`Publish ${p.title}`}
-                        checked={p.is_published}
-                        onCheckedChange={async () => {
-                          await togglePortfolioPublishAction(p.id, p.slug, !p.is_published);
-                          router.refresh();
-                        }}
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <span className="text-xs font-medium">Published</span>
+                      <Switch checked={tPublished} onCheckedChange={setTPublished} />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-1.5">
+                      <span className="text-xs font-medium">Order</span>
+                      <Input
+                        type="number"
+                        className="h-7 w-16 text-xs"
+                        value={tOrder}
+                        onChange={(e) => setTOrder(Number(e.target.value))}
                       />
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => startEditPortfolio(p)}
-                        aria-label="Edit case study"
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={async () => {
-                          await deletePortfolioProjectAction(p.id, p.slug);
-                          router.refresh();
-                        }}
-                        aria-label="Archive case study"
-                      >
-                        <Trash2 className="text-destructive size-4" />
-                      </Button>
                     </div>
-                  </CardContent>
-                </Card>
-              ))
-            )}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="testimonials" className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-          <Card className="bg-card h-fit">
-            <CardHeader>
-              <CardTitle className="text-lg">
-                {tEditingId ? "Edit Testimonial" : "Add Verified Client Testimonial"}
-              </CardTitle>
-              <CardDescription>
-                Only real client endorsements saved here appear on the landing page.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSaveTestimonial} className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="tm-name">Author Name</Label>
-                    <Input
-                      id="tm-name"
-                      required
-                      value={tAuthorName}
-                      onChange={(e) => setTAuthorName(e.target.value)}
-                    />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="tm-role">Role</Label>
-                    <Input
-                      id="tm-role"
-                      value={tAuthorRole}
-                      onChange={(e) => setTAuthorRole(e.target.value)}
-                    />
-                  </div>
-                </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="tm-company">Company</Label>
-                    <Input
-                      id="tm-company"
-                      value={tCompany}
-                      onChange={(e) => setTCompany(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="tm-rating">Rating (1–5)</Label>
-                    <Input
-                      id="tm-rating"
-                      type="number"
-                      min={1}
-                      max={5}
-                      value={tRating}
-                      onChange={(e) => setTRating(e.target.value)}
-                    />
-                  </div>
-                </div>
+                  <Button type="submit" disabled={busyKey !== null} className="w-full">
+                    <Save className="mr-2 h-4 w-4" />
+                    {busyKey === "save_test"
+                      ? "Saving..."
+                      : tEditingId
+                        ? "Update Testimonial"
+                        : "Save Testimonial"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="tm-order">Display Order</Label>
-                  <Input
-                    id="tm-order"
-                    type="number"
-                    min={0}
-                    value={tOrder}
-                    onChange={(e) => setTOrder(Number(e.target.value) || 0)}
-                  />
-                </div>
+            <Card className="lg:col-span-7">
+              <CardHeader>
+                <CardTitle className="text-lg">
+                  Saved & Client-Submitted Reviews ({testimonials.length})
+                </CardTitle>
+                <CardDescription>
+                  Verified client submissions arrive as drafts for moderation before going live.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="max-h-[760px] space-y-3 overflow-y-auto pr-1">
+                {testimonials.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">No testimonials recorded yet.</p>
+                ) : (
+                  testimonials.map((t) => (
+                    <div key={t.id} className="space-y-2 rounded-xl border p-4 text-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold">{t.author_name}</p>
+                            {t.rating ? (
+                              <Badge variant="outline" className="gap-1 text-xs">
+                                <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                                {Number(t.rating).toFixed(1)}
+                              </Badge>
+                            ) : null}
+                            <Badge variant={t.is_published ? "default" : "secondary"}>
+                              {t.is_published ? "Published" : "Pending Draft"}
+                            </Badge>
+                            {t.source_project_id ? (
+                              <Badge variant="outline" className="text-[10px]">
+                                Client Verified
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <p className="text-muted-foreground text-xs">
+                            {[t.author_role, t.company].filter(Boolean).join(" · ") || "Client"}
+                          </p>
+                        </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="tm-quote">Quote</Label>
-                  <Textarea
-                    id="tm-quote"
-                    required
-                    rows={4}
-                    value={tQuote}
-                    onChange={(e) => setTQuote(e.target.value)}
-                  />
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-                    <Label htmlFor="tm-feat">Featured</Label>
-                    <Switch id="tm-feat" checked={tFeatured} onCheckedChange={setTFeatured} />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-                    <Label htmlFor="tm-pub">Published</Label>
-                    <Switch id="tm-pub" checked={tPublished} onCheckedChange={setTPublished} />
-                  </div>
-                </div>
-
-                <Button type="submit" disabled={busy} className="bg-brand-gradient text-white">
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>{tEditingId ? "Update Testimonial" : "Save Testimonial"}</span>
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          <div className="space-y-3">
-            {testimonials.length === 0 ? (
-              <Card className="bg-card text-muted-foreground border-dashed p-10 text-center text-sm">
-                No verified testimonials yet.
-              </Card>
-            ) : (
-              testimonials.map((t) => (
-                <Card key={t.id} className="bg-card">
-                  <CardContent className="flex items-start justify-between gap-4 p-4">
-                    <div className="space-y-1">
-                      <Badge variant={t.is_published ? "default" : "outline"}>
-                        {t.is_published ? "Published" : "Draft"}
-                      </Badge>
-                      <p className="text-foreground text-sm italic">&ldquo;{t.quote}&rdquo;</p>
-                      <p className="text-muted-foreground text-xs">
-                        — {t.author_name}
-                        {t.author_role ? `, ${t.author_role}` : ""}
-                        {t.company ? ` at ${t.company}` : ""}
-                      </p>
+                        <div className="flex gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => loadTestimonial(t)}
+                          >
+                            <Pencil className="mr-1 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="outline"
+                            disabled={busyKey !== null}
+                            onClick={() => removeTestimonial(t.id)}
+                          >
+                            <Trash2 className="text-destructive h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="text-muted-foreground text-xs italic">“{t.quote}”</p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => startEditTestimonial(t)}
-                        aria-label="Edit testimonial"
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={async () => {
-                          await deleteTestimonialAction(t.id);
-                          router.refresh();
-                        }}
-                        aria-label="Delete testimonial"
-                      >
-                        <Trash2 className="text-destructive size-4" />
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            )}
+                  ))
+                )}
+              </CardContent>
+            </Card>
           </div>
         </TabsContent>
       </Tabs>

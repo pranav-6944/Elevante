@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Layers } from "lucide-react";
 import { getPublicEnv } from "@/config/env";
 import { buildBreadcrumbJsonLd, buildMetadata, serializeJsonLd } from "@/lib/seo/metadata";
 import {
@@ -172,6 +172,82 @@ async function ServiceDetailBody({ params }: { params: Promise<{ slug: string }>
             className="max-h-96 w-full object-cover"
           />
         </div>
+      ) : null}
+
+      {detail.packages.length > 0 ? (
+        <section className="space-y-4">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-foreground flex items-center gap-2 text-xl font-bold tracking-tight sm:text-2xl">
+                <Layers className="text-primary size-5" aria-hidden="true" />
+                <span>Scope Tiers &amp; Packages</span>
+              </h2>
+              <p className="text-muted-foreground text-sm">
+                Compare scope depth and included revision rounds, then pre-fill your project brief.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-3">
+            {detail.packages.map((pkg) => {
+              const pkgPrice = formatMoneyMinor(pkg.priceMinor, detail.currency);
+              const highlighted = pkg.tier === "growth";
+              return (
+                <Card
+                  key={pkg.tier}
+                  className={
+                    highlighted
+                      ? "bg-card border-primary ring-primary/20 flex flex-col justify-between ring-1"
+                      : "bg-card flex flex-col justify-between"
+                  }
+                >
+                  <CardHeader className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant={highlighted ? "default" : "outline"} className="uppercase">
+                        {pkg.name}
+                      </Badge>
+                      <span className="text-muted-foreground text-xs font-medium">
+                        {pkg.revisions} revisions
+                      </span>
+                    </div>
+                    <div className="text-foreground text-2xl font-bold tracking-tight">
+                      {pkgPrice ?? "Custom Quote"}
+                    </div>
+                    <CardDescription>{pkg.summary}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+                      <Clock className="size-3.5" aria-hidden="true" />
+                      <span>Est. {pkg.deliveryLabel}</span>
+                    </div>
+                    <ul className="space-y-2 text-sm">
+                      {pkg.highlights.map((h) => (
+                        <li key={h} className="text-foreground flex items-start gap-2">
+                          <CheckCircle2
+                            className="text-brand-green mt-0.5 size-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{h}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Button
+                      asChild
+                      variant={highlighted ? "default" : "outline"}
+                      className={highlighted ? "bg-brand-gradient w-full text-white" : "w-full"}
+                    >
+                      <Link
+                        href={`/dashboard/projects/new?service=${encodeURIComponent(detail.slug)}&tier=${encodeURIComponent(pkg.tier)}`}
+                      >
+                        Select {pkg.name}
+                      </Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
       ) : null}
 
       <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">

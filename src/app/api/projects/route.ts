@@ -87,8 +87,14 @@ export async function POST(request: Request) {
       category_id: string;
       title: string;
       slug: string;
+      pricing_mode: string;
+      starting_price_minor: number | null;
+      estimated_timeline: string | null;
+      deliverables: string;
+      packages_json: string;
     }>(
-      `SELECT id, category_id, title, slug FROM services
+      `SELECT id, category_id, title, slug, pricing_mode, starting_price_minor, estimated_timeline, deliverables, packages_json
+       FROM services
        WHERE id = ?1 AND is_published = 1 AND deleted_at IS NULL`,
       [parsed.data.serviceId]
     );
@@ -173,13 +179,16 @@ export async function POST(request: Request) {
     const projectId = crypto.randomUUID();
     const projectCode = await nextSequenceCode("project_code", "ELV");
     const nowIso = new Date().toISOString();
+    const requestedTier = parsed.data.serviceTier?.trim() || null;
+    const tierRevisions = requestedTier === "growth" ? 3 : requestedTier === "enterprise" ? 5 : 2;
 
     try {
       await execRun(
         `INSERT INTO project_requests (
            id, project_code, customer_id, service_id, title, summary, status, priority,
-           desired_deadline, budget_range, form_schema_snapshot, submitted_at, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'submitted', ?7, ?8, ?9, ?10, ?11, ?11, ?11)`,
+           desired_deadline, budget_range, form_schema_snapshot, service_tier,
+           revisions_included, revisions_used, submitted_at, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'submitted', ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?13, ?13)`,
         [
           projectId,
           projectCode,
@@ -191,6 +200,8 @@ export async function POST(request: Request) {
           parsed.data.desiredDeadline || null,
           parsed.data.budgetRange || null,
           JSON.stringify(briefValidation.schemaSnapshot),
+          requestedTier,
+          tierRevisions,
           nowIso,
         ]
       );

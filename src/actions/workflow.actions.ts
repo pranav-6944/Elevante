@@ -28,7 +28,11 @@ import { fail, normalizeActionError, ok } from "@/lib/utils/errors";
 import { formatMoneyMinor } from "@/lib/utils/format";
 import {
   adminVerifyPaymentSchema,
+  canClientReviewDelivery,
+  canClientSubmitProjectReview,
   canCustomerRespondToQuotation,
+  clientDeliveryReviewSchema,
+  clientTestimonialSubmitSchema,
   customerQuotationResponseSchema,
   deliverableVisibilitySchema,
   getNextProjectStatusAfterMessage,
@@ -36,6 +40,8 @@ import {
   upiUtrSubmissionSchema,
   validateMessageAuthorization,
   type AdminVerifyPaymentInput,
+  type ClientDeliveryReviewInput,
+  type ClientTestimonialSubmitInput,
   type CustomerQuotationResponseInput,
   type ProjectMessageInput,
   type UpiUtrSubmissionInput,
@@ -65,9 +71,11 @@ export async function respondToQuotationAction(
       project_id: string;
       quote_number: string;
       status: QuotationStatus;
-    }>(`SELECT id, project_id, quote_number, status FROM quotations WHERE id = ?1`, [
-      parsed.data.quotationId,
-    ]);
+      revision_limit: number;
+    }>(
+      `SELECT id, project_id, quote_number, status, revision_limit FROM quotations WHERE id = ?1`,
+      [parsed.data.quotationId]
+    );
 
     if (!quotation) {
       return fail("NOT_FOUND", "Quotation not found.");
@@ -106,11 +114,21 @@ export async function respondToQuotationAction(
          WHERE id = ?4`,
         [parsed.data.decision, parsed.data.note || null, nowIso, quotation.id]
       );
-      await execRun(`UPDATE project_requests SET status = ?1, updated_at = ?2 WHERE id = ?3`, [
-        nextProjectStatus,
-        nowIso,
-        project.id,
-      ]);
+      await execRun(
+        parsed.data.decision === "accepted"
+          ? `UPDATE project_requests
+             SET status = ?1, revisions_included = ?2, updated_at = ?3
+             WHERE id = ?4`
+          : `UPDATE project_requests SET status = ?1, updated_at = ?2 WHERE id = ?3`,
+        parsed.data.decision === "accepted"
+          ? [
+              nextProjectStatus,
+              Math.max(0, Number(quotation.revision_limit ?? 2)),
+              nowIso,
+              project.id,
+            ]
+          : [nextProjectStatus, nowIso, project.id]
+      );
     } catch (dbErr) {
       return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
     }
@@ -840,6 +858,269 @@ export async function verifyUpiPaymentAction(
       status: parsed.data.decision,
       ...(receiptNumber ? { receiptNumber } : {}),
     });
+  } catch (error) {
+    return { ok: false, error: normalizeActionError(error) };
+  }
+}
+
+export async function submitProjectDeliveryReviewAction(
+  rawInput: ClientDeliveryReviewInput
+): Promise<ActionResult<{ projectStatus: ProjectStatus; revisionsUsed: number }>> {
+  try {
+    const actor = await requireAuth();
+    if (!(await isD1Configured())) {
+      return fail("CONFIGURATION_ERROR", "Cloudflare D1 binding is required.");
+    }
+
+    const parsed = clientDeliveryReviewSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      return { ok: false, error: normalizeActionError(parsed.error) };
+    }
+
+    await enforceRateLimit({
+      key: `delivery_review:${actor.id}`,
+      maxRequests: 20,
+      windowSeconds: 600,
+    });
+
+    const project = await queryOne<{
+      id: string;
+      customer_id: string;
+      assigned_to: string | null;
+      project_code: string;
+      title: string;
+      status: ProjectStatus;
+      revisions_included: number;
+      revisions_used: number;
+    }>(
+      `SELECT id, customer_id, assigned_to, project_code, title, status, revisions_included, revisions_used
+       FROM project_requests WHERE id = ?1 AND customer_id = ?2 LIMIT 1`,
+      [parsed.data.projectId, actor.id]
+    );
+
+    if (!project) {
+      return fail("FORBIDDEN", "Only the project owner can review delivery.");
+    }
+
+    const revisionsIncluded = Number(project.revisions_included ?? 2);
+    const currentRevisionsUsed = Number(project.revisions_used ?? 0);
+    const guard = canClientReviewDelivery({
+      status: project.status,
+      decision: parsed.data.decision,
+      revisionsUsed: currentRevisionsUsed,
+      revisionsIncluded,
+    });
+    if (!guard.ok) {
+      return fail("CONFLICT", guard.message);
+    }
+
+    const nowIso = new Date().toISOString();
+    const isApproved = parsed.data.decision === "approved";
+    const nextStatus: ProjectStatus = isApproved ? "completed" : "in_progress";
+    const nextRevisionsUsed = isApproved ? currentRevisionsUsed : currentRevisionsUsed + 1;
+
+    try {
+      if (isApproved) {
+        await execRun(
+          `UPDATE project_requests
+           SET status = 'completed', completed_at = ?1, updated_at = ?1
+           WHERE id = ?2`,
+          [nowIso, project.id]
+        );
+      } else {
+        await execRun(
+          `UPDATE project_requests
+           SET status = 'in_progress', revisions_used = ?1, updated_at = ?2
+           WHERE id = ?3`,
+          [nextRevisionsUsed, nowIso, project.id]
+        );
+      }
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
+
+    const noteText =
+      parsed.data.note?.trim() ||
+      (isApproved
+        ? "Client approved final delivery and closed the project."
+        : `Client requested revision round ${nextRevisionsUsed} of ${revisionsIncluded}.`);
+
+    const sideEffects: Promise<unknown>[] = [
+      execRun(
+        `INSERT INTO project_status_history (id, project_id, from_status, to_status, changed_by, note, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+        [crypto.randomUUID(), project.id, project.status, nextStatus, actor.id, noteText, nowIso]
+      ),
+      execRun(
+        `INSERT INTO project_messages (id, project_id, sender_id, message_type, body, is_internal_note, created_at)
+         VALUES (?1, ?2, ?3, 'message', ?4, 0, ?5)`,
+        [
+          crypto.randomUUID(),
+          project.id,
+          actor.id,
+          isApproved
+            ? `[Delivery Approved] ${noteText}`
+            : `[Revision Request #${nextRevisionsUsed}/${revisionsIncluded}] ${noteText}`,
+          nowIso,
+        ]
+      ),
+      recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: isApproved ? "project.delivery_approved" : "project.revision_requested",
+        entityType: "project_request",
+        entityId: project.id,
+        oldValues: {
+          status: project.status,
+          revisions_used: currentRevisionsUsed,
+        } as unknown as Json,
+        newValues: { status: nextStatus, revisions_used: nextRevisionsUsed } as unknown as Json,
+      }),
+    ];
+
+    if (project.assigned_to) {
+      sideEffects.push(
+        execRun(
+          `INSERT INTO notifications (id, user_id, type, title, body, link_url, metadata, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+          [
+            crypto.randomUUID(),
+            project.assigned_to,
+            isApproved ? "delivery_approved" : "revision_requested",
+            isApproved
+              ? `Delivery Approved (${project.project_code})`
+              : `Revision Requested #${nextRevisionsUsed} (${project.project_code})`,
+            noteText,
+            `/admin/projects/${project.id}`,
+            JSON.stringify({ project_id: project.id, decision: parsed.data.decision }),
+            nowIso,
+          ]
+        )
+      );
+    }
+
+    await Promise.allSettled(sideEffects);
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/projects");
+    revalidatePath(`/dashboard/projects/${project.id}`);
+    revalidatePath("/admin");
+    revalidatePath("/admin/projects");
+    revalidatePath(`/admin/projects/${project.id}`);
+    revalidatePath("/admin/analytics");
+
+    return ok({ projectStatus: nextStatus, revisionsUsed: nextRevisionsUsed });
+  } catch (error) {
+    return { ok: false, error: normalizeActionError(error) };
+  }
+}
+
+export async function submitClientTestimonialAction(
+  rawInput: ClientTestimonialSubmitInput
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const actor = await requireAuth();
+    if (!(await isD1Configured())) {
+      return fail("CONFIGURATION_ERROR", "Cloudflare D1 binding is required.");
+    }
+
+    const parsed = clientTestimonialSubmitSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      return { ok: false, error: normalizeActionError(parsed.error) };
+    }
+
+    await enforceRateLimit({
+      key: `client_testimonial:${actor.id}`,
+      maxRequests: 10,
+      windowSeconds: 600,
+    });
+
+    const [project, profile, existing] = await Promise.all([
+      queryOne<{ id: string; status: ProjectStatus; title: string }>(
+        `SELECT id, status, title FROM project_requests WHERE id = ?1 AND customer_id = ?2 LIMIT 1`,
+        [parsed.data.projectId, actor.id]
+      ),
+      queryOne<{ full_name: string; company_name: string | null; job_title: string | null }>(
+        `SELECT full_name, company_name, job_title FROM profiles WHERE id = ?1 LIMIT 1`,
+        [actor.id]
+      ),
+      queryOne<{ id: string; is_published: number | boolean }>(
+        `SELECT id, is_published FROM testimonials WHERE source_project_id = ?1 LIMIT 1`,
+        [parsed.data.projectId]
+      ),
+    ]);
+
+    if (!project) {
+      return fail("FORBIDDEN", "Only the project owner can submit a verified review.");
+    }
+
+    const eligibility = canClientSubmitProjectReview(project.status);
+    if (!eligibility.ok) {
+      return fail("CONFLICT", eligibility.message);
+    }
+
+    if (existing && toBool(existing.is_published)) {
+      return fail("CONFLICT", "Your published testimonial is already verified and locked.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const authorName = profile?.full_name?.trim() || "Verified Client";
+    const authorRole = parsed.data.authorRole?.trim() || profile?.job_title || "Client";
+    const company = parsed.data.company?.trim() || profile?.company_name || null;
+    const testimonialId = existing?.id ?? crypto.randomUUID();
+
+    try {
+      if (existing) {
+        await execRun(
+          `UPDATE testimonials
+           SET author_name = ?1, author_role = ?2, company = ?3, quote = ?4, rating = ?5, updated_at = ?6
+           WHERE id = ?7`,
+          [
+            authorName,
+            authorRole,
+            company,
+            parsed.data.quote,
+            parsed.data.rating,
+            nowIso,
+            testimonialId,
+          ]
+        );
+      } else {
+        await execRun(
+          `INSERT INTO testimonials (
+             id, source_project_id, customer_id, author_name, author_role, company,
+             quote, rating, display_order, is_featured, is_published, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 50, 0, 0, ?9, ?9)`,
+          [
+            testimonialId,
+            project.id,
+            actor.id,
+            authorName,
+            authorRole,
+            company,
+            parsed.data.quote,
+            parsed.data.rating,
+            nowIso,
+          ]
+        );
+      }
+    } catch (dbErr) {
+      return { ok: false, error: normalizeActionError(normalizeD1Error(dbErr)) };
+    }
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: "testimonial.client_submitted",
+      entityType: "testimonial",
+      entityId: testimonialId,
+      newValues: { project_id: project.id, rating: parsed.data.rating } as unknown as Json,
+    });
+
+    revalidatePath(`/dashboard/projects/${project.id}`);
+    revalidatePath("/admin/portfolio");
+
+    return ok({ id: testimonialId });
   } catch (error) {
     return { ok: false, error: normalizeActionError(error) };
   }

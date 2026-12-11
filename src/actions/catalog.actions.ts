@@ -205,6 +205,7 @@ export async function upsertServiceAction(
     const deliverablesJson = JSON.stringify(parsed.data.deliverables);
     const featuresJson = JSON.stringify(parsed.data.features);
     const techStackJson = JSON.stringify(parsed.data.techStack);
+    const packagesJson = JSON.stringify(parsed.data.packages ?? []);
 
     if (parsed.data.id) {
       try {
@@ -214,8 +215,8 @@ export async function upsertServiceAction(
                deliverables = ?6, features = ?7, tech_stack = ?8, estimated_timeline = ?9,
                pricing_mode = ?10, starting_price_minor = ?11, currency = ?12,
                thumbnail_media_id = ?13, display_order = ?14, is_featured = ?15, is_published = ?16,
-               seo_title = ?17, seo_description = ?18, updated_at = ?19
-           WHERE id = ?20`,
+               seo_title = ?17, seo_description = ?18, packages_json = ?19, updated_at = ?20
+           WHERE id = ?21`,
           [
             parsed.data.categoryId,
             parsed.data.title,
@@ -235,6 +236,7 @@ export async function upsertServiceAction(
             fromBool(parsed.data.isPublished),
             parsed.data.seoTitle || null,
             parsed.data.seoDescription || null,
+            packagesJson,
             nowIso,
             parsed.data.id,
           ]
@@ -264,8 +266,8 @@ export async function upsertServiceAction(
            id, category_id, title, slug, short_description, full_description, deliverables,
            features, tech_stack, estimated_timeline, pricing_mode, starting_price_minor, currency,
            thumbnail_media_id, display_order, is_featured, is_published, seo_title, seo_description,
-           created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20)`,
+           packages_json, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?21)`,
         [
           id,
           parsed.data.categoryId,
@@ -286,6 +288,7 @@ export async function upsertServiceAction(
           fromBool(parsed.data.isPublished),
           parsed.data.seoTitle || null,
           parsed.data.seoDescription || null,
+          packagesJson,
           nowIso,
         ]
       );

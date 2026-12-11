@@ -217,12 +217,15 @@ export async function upsertTestimonialAction(
       try {
         await execRun(
           `UPDATE testimonials
-           SET portfolio_project_id = ?1, author_name = ?2, author_role = ?3, company = ?4,
-               quote = ?5, rating = ?6, display_order = ?7, is_featured = ?8, is_published = ?9,
-               updated_at = ?10
-           WHERE id = ?11`,
+           SET portfolio_project_id = ?1, source_project_id = ?2, customer_id = ?3,
+               author_name = ?4, author_role = ?5, company = ?6,
+               quote = ?7, rating = ?8, display_order = ?9, is_featured = ?10, is_published = ?11,
+               updated_at = ?12
+           WHERE id = ?13`,
           [
             parsed.data.portfolioProjectId || null,
+            parsed.data.sourceProjectId || null,
+            parsed.data.customerId || null,
             parsed.data.authorName,
             parsed.data.authorRole || null,
             parsed.data.company || null,
@@ -257,12 +260,14 @@ export async function upsertTestimonialAction(
     try {
       await execRun(
         `INSERT INTO testimonials (
-           id, portfolio_project_id, author_name, author_role, company, quote, rating,
-           display_order, is_featured, is_published, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
+           id, portfolio_project_id, source_project_id, customer_id, author_name, author_role,
+           company, quote, rating, display_order, is_featured, is_published, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)`,
         [
           id,
           parsed.data.portfolioProjectId || null,
+          parsed.data.sourceProjectId || null,
+          parsed.data.customerId || null,
           parsed.data.authorName,
           parsed.data.authorRole || null,
           parsed.data.company || null,

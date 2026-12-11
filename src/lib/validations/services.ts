@@ -50,6 +50,16 @@ export const categoryUpsertSchema = z.object({
   seoDescription: z.string().trim().max(320).optional().or(z.literal("")),
 });
 
+export const servicePackageSchema = z.object({
+  tier: z.enum(["starter", "growth", "enterprise"]),
+  name: z.string().trim().min(2).max(60),
+  summary: z.string().trim().min(4).max(200),
+  deliveryLabel: z.string().trim().min(2).max(60),
+  revisions: z.coerce.number().int().min(0).max(20).default(2),
+  priceMinor: z.coerce.number().int().min(0).max(1000000000).nullable().optional(),
+  highlights: z.array(z.string().trim().min(1).max(120)).max(8).default([]),
+});
+
 export const serviceUpsertSchema = z.object({
   id: z.string().uuid().optional(),
   categoryId: z.string().uuid("Please select a valid service category."),
@@ -65,6 +75,7 @@ export const serviceUpsertSchema = z.object({
   deliverables: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
   features: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
   techStack: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+  packages: z.array(servicePackageSchema).max(3).optional(),
   estimatedTimeline: z.string().trim().max(100).optional().or(z.literal("")),
   pricingMode: z.enum(["quote_only", "starting_from", "fixed_estimate"]).default("quote_only"),
   startingPriceMinor: z.coerce.number().int().min(0).max(1000000000).nullable().optional(),

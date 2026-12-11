@@ -20,12 +20,14 @@ export const metadata = buildMetadata({
 async function StartProjectContent({
   searchParams,
 }: {
-  searchParams: Promise<{ service?: string }>;
+  searchParams: Promise<{ service?: string; tier?: string; title?: string }>;
 }) {
-  const { service: requestedSlug } = await searchParams;
-  const nextPath = requestedSlug
-    ? `/dashboard/projects/new?service=${encodeURIComponent(requestedSlug)}`
-    : "/dashboard/projects/new";
+  const { service: requestedSlug, tier: requestedTier, title: requestedTitle } = await searchParams;
+  const queryParts = new URLSearchParams();
+  if (requestedSlug) queryParts.set("service", requestedSlug);
+  if (requestedTier) queryParts.set("tier", requestedTier);
+  const qs = queryParts.toString();
+  const nextPath = qs ? `/dashboard/projects/new?${qs}` : "/dashboard/projects/new";
 
   await requireAuthOrRedirect(nextPath);
   const [services, storage] = await Promise.all([
@@ -69,6 +71,8 @@ async function StartProjectContent({
         <StartProjectForm
           services={services}
           initialSlug={requestedSlug}
+          initialTier={requestedTier}
+          initialTitle={requestedTitle}
           uploadLimits={storage.limits}
         />
       )}
@@ -79,7 +83,7 @@ async function StartProjectContent({
 export default function StartProjectPage({
   searchParams,
 }: {
-  searchParams: Promise<{ service?: string }>;
+  searchParams: Promise<{ service?: string; tier?: string; title?: string }>;
 }) {
   return (
     <Suspense fallback={<Skeleton className="h-[520px] w-full rounded-2xl" />}>

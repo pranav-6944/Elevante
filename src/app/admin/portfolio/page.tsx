@@ -1,45 +1,36 @@
-import { Suspense } from "react";
+import { PortfolioManagerClient } from "@/components/admin/PortfolioManagerClient";
 import { requirePermissionOrRedirect } from "@/lib/auth/guards";
-import { buildMetadata } from "@/lib/seo/metadata";
+import { getAdminPortfolioClientSources } from "@/lib/services/admin.service";
 import {
   getAdminMediaAssets,
   getAdminPortfolioProjects,
   getAdminServices,
   getAdminTestimonials,
 } from "@/lib/services/catalog.service";
-import { PortfolioManagerClient } from "@/components/admin/PortfolioManagerClient";
-import { Skeleton } from "@/components/ui/skeleton";
 
-export const metadata = buildMetadata({
-  title: "Admin — Portfolio",
-  description: "Manage published case studies and verified client testimonials.",
-  path: "/admin/portfolio",
-  noIndex: true,
-});
+export const dynamic = "force-dynamic";
 
-async function PortfolioAdminContent() {
+export const metadata = {
+  title: "Portfolio & Testimonials | ELEVANTE Admin",
+};
+
+export default async function AdminPortfolioPage() {
   await requirePermissionOrRedirect("portfolio.manage", { nextPath: "/admin/portfolio" });
-  const [projects, testimonials, services, mediaAssets] = await Promise.all([
+  const [portfolio, testimonials, services, mediaAssets, clientSources] = await Promise.all([
     getAdminPortfolioProjects(),
     getAdminTestimonials(),
     getAdminServices(),
     getAdminMediaAssets(),
+    getAdminPortfolioClientSources(),
   ]);
 
   return (
     <PortfolioManagerClient
-      projects={projects}
+      portfolio={portfolio}
       testimonials={testimonials}
       services={services}
       mediaAssets={mediaAssets}
+      clientSources={clientSources}
     />
-  );
-}
-
-export default function AdminPortfolioPage() {
-  return (
-    <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
-      <PortfolioAdminContent />
-    </Suspense>
   );
 }

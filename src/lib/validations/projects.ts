@@ -94,6 +94,7 @@ export const createProjectRequestSchema = z.object({
     .max(100, "Budget range must be 100 characters or fewer.")
     .optional()
     .or(z.literal("")),
+  serviceTier: z.enum(["starter", "growth", "enterprise", "custom"]).optional().or(z.literal("")),
   dynamicResponses: z.record(z.string(), z.unknown()).default({}),
 });
 

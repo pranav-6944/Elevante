@@ -1,38 +1,26 @@
-import { Suspense } from "react";
-import { requirePermissionOrRedirect } from "@/lib/auth/guards";
-import { buildMetadata } from "@/lib/seo/metadata";
-import { getAdminTeamAndRolesData } from "@/lib/services/admin.service";
 import { TeamManagerClient } from "@/components/admin/TeamManagerClient";
-import { Skeleton } from "@/components/ui/skeleton";
+import { requirePermissionOrRedirect } from "@/lib/auth/guards";
+import { getAdminTeamAndRolesData } from "@/lib/services/admin.service";
 
-export const metadata = buildMetadata({
-  title: "Admin — Team & Roles",
-  description: "Manage agency team roster and RBAC roles.",
-  path: "/admin/team",
-  noIndex: true,
-});
+export const dynamic = "force-dynamic";
 
-async function TeamAdminContent() {
+export const metadata = {
+  title: "Team & Roles | ELEVANTE Admin",
+};
+
+export default async function AdminTeamPage() {
   const actor = await requirePermissionOrRedirect("team.manage", { nextPath: "/admin/team" });
   const data = await getAdminTeamAndRolesData();
 
   return (
     <TeamManagerClient
-      actorId={actor.id}
-      actorRole={actor.role}
       teamMembers={data.teamMembers}
       users={data.users}
       roles={data.roles}
       permissions={data.permissions}
       rolePermissions={data.rolePermissions}
+      actorId={actor.id}
+      actorRole={actor.role}
     />
-  );
-}
-
-export default function AdminTeamPage() {
-  return (
-    <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
-      <TeamAdminContent />
-    </Suspense>
   );
 }

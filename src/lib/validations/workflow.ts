@@ -262,3 +262,75 @@ export function getNextProjectStatusAfterMessage({
 
   return null;
 }
+
+export const clientDeliveryReviewSchema = z
+  .object({
+    projectId: z.string().uuid("Invalid project identifier."),
+    decision: z.enum(["approved", "revision_requested"]),
+    note: z
+      .string()
+      .trim()
+      .max(1500, "Feedback note must be 1,500 characters or fewer.")
+      .optional()
+      .or(z.literal("")),
+  })
+  .superRefine((val, ctx) => {
+    if (val.decision === "revision_requested" && (!val.note || val.note.trim().length < 10)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["note"],
+        message: "Describe the requested adjustments in at least 10 characters.",
+      });
+    }
+  });
+
+export type ClientDeliveryReviewInput = z.infer<typeof clientDeliveryReviewSchema>;
+
+export function canClientReviewDelivery({
+  status,
+  decision,
+  revisionsUsed,
+  revisionsIncluded,
+}: {
+  status: ProjectStatus;
+  decision: "approved" | "revision_requested";
+  revisionsUsed: number;
+  revisionsIncluded: number;
+}): { ok: true } | { ok: false; message: string } {
+  if (status !== "review_ready") {
+    return {
+      ok: false,
+      message: "Delivery review actions are available once work reaches Ready for Review.",
+    };
+  }
+  if (decision === "revision_requested" && revisionsUsed >= revisionsIncluded) {
+    return {
+      ok: false,
+      message: `All ${revisionsIncluded} included revision rounds have been used. Message the team for an additional scope change.`,
+    };
+  }
+  return { ok: true };
+}
+
+export const clientTestimonialSubmitSchema = z.object({
+  projectId: z.string().uuid("Invalid project identifier."),
+  rating: z.coerce
+    .number()
+    .min(1, "Please select a rating.")
+    .max(5)
+    .refine((v) => Math.round(v * 2) === v * 2, "Rating must use 0.5 star steps."),
+  authorRole: z.string().trim().max(120).optional().or(z.literal("")),
+  company: z.string().trim().max(120).optional().or(z.literal("")),
+  quote: z.string().trim().min(15, "Please share at least 15 characters.").max(1200),
+});
+
+export type ClientTestimonialSubmitInput = z.infer<typeof clientTestimonialSubmitSchema>;
+
+export function canClientSubmitProjectReview(
+  status: ProjectStatus
+): { ok: true } | { ok: false; message: string } {
+  if (status !== "completed") {
+    return { ok: false, message: "Verified reviews unlock once the project is marked Completed." };
+  }
+  return { ok: true };
+}

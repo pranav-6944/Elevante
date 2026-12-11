@@ -39,17 +39,30 @@ import type { ProjectPriority } from "@/types/database";
 interface StartProjectFormProps {
   services: PortalServiceOption[];
   initialSlug?: string;
+  initialTier?: string;
+  initialTitle?: string;
   uploadLimits?: UploadLimits;
 }
 
-export function StartProjectForm({ services, initialSlug, uploadLimits }: StartProjectFormProps) {
+export function StartProjectForm({
+  services,
+  initialSlug,
+  initialTier,
+  initialTitle,
+  uploadLimits,
+}: StartProjectFormProps) {
   const router = useRouter();
   const limits = uploadLimits ?? resolveUploadLimits(false);
 
   const initialService = services.find((s) => s.slug === initialSlug) ?? services[0];
+  const validTier =
+    initialTier === "starter" || initialTier === "growth" || initialTier === "enterprise"
+      ? initialTier
+      : "growth";
 
   const [selectedServiceId, setSelectedServiceId] = useState(initialService.id);
-  const [title, setTitle] = useState("");
+  const [selectedTier, setSelectedTier] = useState<"starter" | "growth" | "enterprise">(validTier);
+  const [title, setTitle] = useState(initialTitle?.slice(0, 140) ?? "");
   const [summary, setSummary] = useState("");
   const [priority, setPriority] = useState<ProjectPriority>("normal");
   const [desiredDeadline, setDesiredDeadline] = useState("");
@@ -171,6 +184,7 @@ export function StartProjectForm({ services, initialSlug, uploadLimits }: StartP
       priority,
       desiredDeadline,
       budgetRange,
+      serviceTier: selectedTier,
       dynamicResponses: dynamicValues,
     });
 
@@ -280,6 +294,39 @@ export function StartProjectForm({ services, initialSlug, uploadLimits }: StartP
                     ? `From ${priceLabel}`
                     : `Est. ${priceLabel}`}
               </Badge>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Select Service Package Tier</Label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {selectedService.packages.map((pkg) => {
+                const selected = selectedTier === pkg.tier;
+                const pkgPrice = formatMoneyMinor(pkg.priceMinor, selectedService.currency);
+                return (
+                  <button
+                    key={pkg.tier}
+                    type="button"
+                    onClick={() => setSelectedTier(pkg.tier)}
+                    className={`rounded-xl border p-3 text-left transition-colors ${
+                      selected
+                        ? "border-primary bg-primary/5 ring-primary/25 ring-1"
+                        : "hover:bg-muted/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-xs">
+                      <span className="font-semibold">{pkg.name}</span>
+                      <Badge variant={selected ? "default" : "outline"} className="text-[10px]">
+                        {pkg.revisions} rev
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-sm font-bold">{pkgPrice ?? "Custom Quote"}</p>
+                    <p className="text-muted-foreground mt-0.5 line-clamp-2 text-[11px]">
+                      {pkg.summary}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

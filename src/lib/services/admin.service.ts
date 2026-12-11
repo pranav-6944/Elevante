@@ -1,6 +1,12 @@
 import "server-only";
 import type { AuthProfile } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
+import {
+  classifyCustomerSegment,
+  type CustomerLinkedProjectSummary,
+  type EnrichedAdminCustomer,
+} from "@/lib/analytics/customers";
+import { summarizeAdminAnalytics, type AdminAnalyticsDataset } from "@/lib/analytics/summary";
 import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
 import type { ProjectPaymentRecord } from "@/lib/payments/milestones";
 import { mapPaymentRecordRow, mapProjectRequestRow } from "@/lib/services/portal.service";
@@ -21,10 +27,30 @@ export type PlatformSettingRow = Database["public"]["Tables"]["platform_settings
 export interface AdminUserWithRole extends ProfileRow {
   roleSlug: UserRole;
   roleName: string;
+  isVerified: boolean;
 }
 
 export interface AdminCustomerRecord extends ProfileRow {
   projectCount: number;
+}
+
+export interface AdminPortfolioClientSource {
+  projectId: string;
+  projectCode: string;
+  title: string;
+  summary: string;
+  status: string;
+  serviceId: string;
+  serviceTitle: string;
+  techStack: string[];
+  deliverables: string[];
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  companyName: string | null;
+  jobTitle: string | null;
+  existingCaseStudyId: string | null;
+  existingTestimonialId: string | null;
 }
 
 export interface AdminProjectListItem extends ProjectRow {
@@ -98,12 +124,22 @@ function mapRoleRow(row: Record<string, unknown>): RoleRow {
   };
 }
 
+function toStringArray(raw: unknown): string[] {
+  const parsed = parseJsonValue<unknown>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((item): item is string => typeof item === "string");
+}
+
 function mapTeamMemberRow(row: Record<string, unknown>): TeamMemberRow {
   return {
     id: String(row.id),
     profile_id: (row.profile_id as string | null) ?? null,
     full_name: String(row.full_name),
     role_title: String(row.role_title),
+    department: (row.department as string | null) ?? null,
+    email: (row.email as string | null) ?? null,
+    phone: (row.phone as string | null) ?? null,
+    skills: toStringArray(row.skills),
     is_founder: toBool(row.is_founder),
     bio: (row.bio as string | null) ?? null,
     avatar_media_id: (row.avatar_media_id as string | null) ?? null,
@@ -391,30 +427,124 @@ export async function getAdminOverviewMetrics(actor: AuthProfile): Promise<Admin
   };
 }
 
-export async function getAdminCustomers(): Promise<AdminCustomerRecord[]> {
+export async function getAdminCustomers(): Promise<EnrichedAdminCustomer[]> {
   if (!(await isD1Configured())) return [];
 
-  const [roles, rawProfiles, projects] = await Promise.all([
-    queryAll<{ id: string; slug: string }>(`SELECT id, slug FROM roles`),
-    queryAll<Record<string, unknown>>(`SELECT * FROM profiles ORDER BY created_at DESC`),
-    queryAll<{ customer_id: string }>(`SELECT customer_id FROM project_requests`),
-  ]);
+  const [roles, rawProfiles, credentials, rawProjects, services, quotes, payments, enquiries] =
+    await Promise.all([
+      queryAll<{ id: string; slug: string }>(`SELECT id, slug FROM roles`),
+      queryAll<Record<string, unknown>>(`SELECT * FROM profiles ORDER BY created_at DESC`),
+      queryAll<{ user_id: string; email_verified_at: string | null }>(
+        `SELECT user_id, email_verified_at FROM auth_credentials`
+      ),
+      queryAll<Record<string, unknown>>(
+        `SELECT id, project_code, customer_id, service_id, title, status, submitted_at
+       FROM project_requests ORDER BY created_at DESC`
+      ),
+      queryAll<{ id: string; title: string }>(`SELECT id, title FROM services`),
+      queryAll<{ project_id: string; status: string; total_minor: number; currency: string }>(
+        `SELECT project_id, status, total_minor, currency FROM quotations`
+      ),
+      queryAll<{ customer_id: string; status: string; amount_minor: number; currency: string }>(
+        `SELECT customer_id, status, amount_minor, currency FROM payment_records`
+      ),
+      queryAll<{ email: string }>(`SELECT email FROM enquiries`),
+    ]);
 
   const customerRoleId = roles.find((r) => r.slug === "customer")?.id;
   if (!customerRoleId) return [];
 
-  const countMap = new Map<string, number>();
-  for (const p of projects) {
-    countMap.set(p.customer_id, (countMap.get(p.customer_id) ?? 0) + 1);
+  const verifiedSet = new Set(
+    credentials.filter((c) => Boolean(c.email_verified_at)).map((c) => c.user_id)
+  );
+  const serviceMap = new Map(services.map((s) => [s.id, s.title]));
+  const projectOwnerMap = new Map<string, string>();
+  const projectsByCustomer = new Map<string, CustomerLinkedProjectSummary[]>();
+
+  for (const row of rawProjects) {
+    const id = String(row.id);
+    const customerId = String(row.customer_id);
+    projectOwnerMap.set(id, customerId);
+    const list = projectsByCustomer.get(customerId) ?? [];
+    list.push({
+      id,
+      project_code: String(row.project_code),
+      title: String(row.title),
+      status: String(row.status),
+      serviceTitle: serviceMap.get(String(row.service_id)) ?? "Custom Service",
+      submitted_at: String(row.submitted_at),
+    });
+    projectsByCustomer.set(customerId, list);
+  }
+
+  const quotedInrByCustomer = new Map<string, number>();
+  for (const q of quotes) {
+    if (q.status === "draft" || q.status === "declined" || q.status === "expired") continue;
+    const customerId = projectOwnerMap.get(q.project_id);
+    if (!customerId || q.currency.toUpperCase() !== "INR") continue;
+    quotedInrByCustomer.set(
+      customerId,
+      (quotedInrByCustomer.get(customerId) ?? 0) + Number(q.total_minor ?? 0)
+    );
+  }
+
+  const paidInrByCustomer = new Map<string, number>();
+  const paidUsdByCustomer = new Map<string, number>();
+  for (const pay of payments) {
+    if (pay.status !== "paid") continue;
+    const cur = pay.currency.toUpperCase();
+    const amount = Number(pay.amount_minor ?? 0);
+    if (cur === "INR") {
+      paidInrByCustomer.set(
+        pay.customer_id,
+        (paidInrByCustomer.get(pay.customer_id) ?? 0) + amount
+      );
+    } else if (cur === "USD") {
+      paidUsdByCustomer.set(
+        pay.customer_id,
+        (paidUsdByCustomer.get(pay.customer_id) ?? 0) + amount
+      );
+    }
+  }
+
+  const enquiryCountByEmail = new Map<string, number>();
+  for (const e of enquiries) {
+    const emailKey = e.email.trim().toLowerCase();
+    enquiryCountByEmail.set(emailKey, (enquiryCountByEmail.get(emailKey) ?? 0) + 1);
   }
 
   return rawProfiles
     .map(mapProfileRow)
     .filter((p) => p.role_id === customerRoleId)
-    .map((p) => ({
-      ...p,
-      projectCount: countMap.get(p.id) ?? 0,
-    }));
+    .map((p) => {
+      const custProjects = projectsByCustomer.get(p.id) ?? [];
+      const activeProjectsCount = custProjects.filter(
+        (pr) => !["completed", "cancelled"].includes(pr.status)
+      ).length;
+      const completedProjectsCount = custProjects.filter((pr) => pr.status === "completed").length;
+      const projectCount = custProjects.length;
+      return {
+        id: p.id,
+        full_name: p.full_name,
+        email: p.email,
+        phone: p.phone,
+        company_name: p.company_name,
+        job_title: p.job_title,
+        is_active: p.is_active,
+        is_verified: verifiedSet.has(p.id),
+        last_seen_at: p.last_seen_at,
+        created_at: p.created_at,
+        projectCount,
+        activeProjectsCount,
+        completedProjectsCount,
+        enquiryCount: enquiryCountByEmail.get(p.email.trim().toLowerCase()) ?? 0,
+        totalQuotedMinorInr: quotedInrByCustomer.get(p.id) ?? 0,
+        totalPaidMinorInr: paidInrByCustomer.get(p.id) ?? 0,
+        totalPaidMinorUsd: paidUsdByCustomer.get(p.id) ?? 0,
+        segment: classifyCustomerSegment({ isActive: p.is_active, projectCount }),
+        projects: custProjects,
+      };
+    });
 }
 
 export async function getAdminEnquiriesData(): Promise<{
@@ -527,29 +657,47 @@ export async function getAdminTeamAndRolesData() {
     };
   }
 
-  const [rawTeam, rawProfiles, rawRoles, permissions, rolePermissions] = await Promise.all([
-    queryAll<Record<string, unknown>>(`SELECT * FROM team_members ORDER BY display_order ASC`),
-    queryAll<Record<string, unknown>>(`SELECT * FROM profiles ORDER BY created_at DESC`),
-    queryAll<Record<string, unknown>>(`SELECT * FROM roles ORDER BY name ASC`),
-    queryAll<PermissionRow>(`SELECT * FROM permissions ORDER BY module ASC`),
-    queryAll<{ role_id: string; permission_id: string }>(
-      `SELECT role_id, permission_id FROM role_permissions`
-    ),
-  ]);
+  const [rawTeam, rawProfiles, credentials, rawRoles, permissions, rolePermissions] =
+    await Promise.all([
+      queryAll<Record<string, unknown>>(`SELECT * FROM team_members ORDER BY display_order ASC`),
+      queryAll<Record<string, unknown>>(`SELECT * FROM profiles ORDER BY created_at DESC`),
+      queryAll<{ user_id: string; email_verified_at: string | null }>(
+        `SELECT user_id, email_verified_at FROM auth_credentials`
+      ),
+      queryAll<Record<string, unknown>>(`SELECT * FROM roles ORDER BY name ASC`),
+      queryAll<PermissionRow>(`SELECT * FROM permissions ORDER BY module ASC`),
+      queryAll<{ role_id: string; permission_id: string }>(
+        `SELECT role_id, permission_id FROM role_permissions`
+      ),
+    ]);
 
-  const roles = rawRoles.map(mapRoleRow);
+  const roles = rawRoles.map(mapRoleRow).filter((r) => r.slug !== "customer");
   const roleMap = new Map(roles.map((r) => [r.id, r]));
-  const users: AdminUserWithRole[] = rawProfiles.map(mapProfileRow).map((p) => {
-    const role = roleMap.get(p.role_id);
-    return {
-      ...p,
-      roleSlug: (role?.slug ?? "customer") as UserRole,
-      roleName: role?.name ?? "Customer",
-    };
-  });
+  const verifiedSet = new Set(
+    credentials.filter((c) => Boolean(c.email_verified_at)).map((c) => c.user_id)
+  );
+
+  // Strictly exclude Customer accounts from Team & Role governance.
+  const users: AdminUserWithRole[] = rawProfiles
+    .map(mapProfileRow)
+    .filter((p) => roleMap.has(p.role_id))
+    .map((p) => {
+      const role = roleMap.get(p.role_id)!;
+      return {
+        ...p,
+        roleSlug: role.slug as UserRole,
+        roleName: role.name,
+        isVerified: verifiedSet.has(p.id),
+      };
+    });
+
+  const nonCustomerIds = new Set(users.map((u) => u.id));
+  const teamMembers = rawTeam
+    .map(mapTeamMemberRow)
+    .filter((m) => !m.profile_id || nonCustomerIds.has(m.profile_id));
 
   return {
-    teamMembers: rawTeam.map(mapTeamMemberRow),
+    teamMembers,
     users,
     roles,
     permissions,
@@ -557,7 +705,217 @@ export async function getAdminTeamAndRolesData() {
   };
 }
 
-import { summarizeAdminAnalytics } from "@/lib/analytics/summary";
+export async function getAdminAnalyticsDataset(): Promise<AdminAnalyticsDataset> {
+  if (!(await isD1Configured())) {
+    return {
+      projects: [],
+      enquiries: [],
+      quotes: [],
+      payments: [],
+      services: [],
+      customers: [],
+    };
+  }
+
+  const [
+    rawProjects,
+    enquiries,
+    rawQuotes,
+    rawPayments,
+    rawServices,
+    rawCategories,
+    enrichedCustomers,
+  ] = await Promise.all([
+    queryAll<Record<string, unknown>>(
+      `SELECT id, project_code, title, service_id, customer_id, status, priority, budget_range,
+                desired_deadline, revisions_included, revisions_used, submitted_at, completed_at
+         FROM project_requests ORDER BY created_at DESC`
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT id, name, email, company, phone, service_interest, subject, status,
+                converted_project_id, created_at
+         FROM enquiries ORDER BY created_at DESC`
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT id, project_id, quote_number, title, status, currency, total_minor,
+                revision_limit, created_at
+         FROM quotations ORDER BY created_at DESC`
+    ),
+    queryAll<Record<string, unknown>>(
+      `SELECT id, project_id, status, currency, amount_minor, metadata, created_at
+         FROM payment_records ORDER BY created_at DESC`
+    ),
+    queryAll<{ id: string; title: string; category_id: string }>(
+      `SELECT id, title, category_id FROM services WHERE deleted_at IS NULL ORDER BY display_order ASC`
+    ),
+    queryAll<{ id: string; name: string }>(`SELECT id, name FROM service_categories`),
+    getAdminCustomers(),
+  ]);
+
+  const catMap = new Map(rawCategories.map((c) => [c.id, c.name]));
+  const serviceMap = new Map(
+    rawServices.map((s) => [
+      s.id,
+      {
+        id: s.id,
+        title: s.title,
+        categoryName: catMap.get(s.category_id) ?? "Agency Service",
+      },
+    ])
+  );
+  const customerMap = new Map(enrichedCustomers.map((c) => [c.id, c]));
+
+  const projects = rawProjects.map((row) => {
+    const svc = serviceMap.get(String(row.service_id));
+    const cust = customerMap.get(String(row.customer_id));
+    return {
+      id: String(row.id),
+      project_code: String(row.project_code),
+      title: String(row.title),
+      service_id: String(row.service_id),
+      serviceTitle: svc?.title ?? "Custom Service",
+      categoryName: svc?.categoryName ?? "Agency Service",
+      customer_id: String(row.customer_id),
+      customerName: cust?.full_name ?? "Client",
+      customerEmail: cust?.email ?? "",
+      status: String(row.status),
+      priority: String(row.priority ?? "normal"),
+      budget_range: (row.budget_range as string | null) ?? null,
+      desired_deadline: (row.desired_deadline as string | null) ?? null,
+      revisions_included: Number(row.revisions_included ?? 2),
+      revisions_used: Number(row.revisions_used ?? 0),
+      submitted_at: String(row.submitted_at),
+      completed_at: (row.completed_at as string | null) ?? null,
+    };
+  });
+
+  const projectLookup = new Map(projects.map((p) => [p.id, p]));
+
+  return {
+    projects,
+    enquiries: enquiries.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      email: String(row.email),
+      company: (row.company as string | null) ?? null,
+      phone: (row.phone as string | null) ?? null,
+      service_interest: (row.service_interest as string | null) ?? null,
+      subject: String(row.subject),
+      status: String(row.status),
+      converted_project_id: (row.converted_project_id as string | null) ?? null,
+      created_at: String(row.created_at),
+    })),
+    quotes: rawQuotes.map((row) => {
+      const proj = projectLookup.get(String(row.project_id));
+      return {
+        id: String(row.id),
+        project_id: String(row.project_id),
+        projectCode: proj?.project_code ?? "N/A",
+        customerName: proj?.customerName ?? "Client",
+        quote_number: String(row.quote_number),
+        title: String(row.title),
+        status: String(row.status),
+        currency: String(row.currency ?? "INR"),
+        total_minor: Number(row.total_minor ?? 0),
+        revision_limit: Number(row.revision_limit ?? 2),
+        created_at: String(row.created_at),
+      };
+    }),
+    payments: rawPayments.map((row) => {
+      const parsed = mapPaymentRecordRow(row);
+      const proj = projectLookup.get(parsed.project_id);
+      return {
+        id: parsed.id,
+        project_id: parsed.project_id,
+        projectCode: proj?.project_code ?? "N/A",
+        customerName: proj?.customerName ?? "Client",
+        status: parsed.status,
+        currency: parsed.currency,
+        amount_minor: parsed.amount_minor,
+        milestone: parsed.metadata.milestoneLabel ?? parsed.metadata.milestone ?? "advance",
+        utr_reference: parsed.provider_payment_id,
+        receipt_number: parsed.metadata.receiptNumber ?? null,
+        created_at: parsed.created_at,
+      };
+    }),
+    services: Array.from(serviceMap.values()),
+    customers: enrichedCustomers.map((c) => ({
+      id: c.id,
+      full_name: c.full_name,
+      email: c.email,
+      company_name: c.company_name,
+      is_active: c.is_active,
+      is_verified: c.is_verified,
+      projectCount: c.projectCount,
+      totalSpentMinorInr: c.totalPaidMinorInr,
+      totalSpentMinorUsd: c.totalPaidMinorUsd,
+      created_at: c.created_at,
+      last_seen_at: c.last_seen_at,
+    })),
+  };
+}
+
+export async function getAdminPortfolioClientSources(): Promise<AdminPortfolioClientSource[]> {
+  if (!(await isD1Configured())) return [];
+
+  const [rawProjects, rawServices, rawProfiles, rawPortfolio, rawTestimonials] = await Promise.all([
+    queryAll<Record<string, unknown>>(
+      `SELECT id, project_code, title, summary, status, service_id, customer_id
+       FROM project_requests ORDER BY created_at DESC LIMIT 80`
+    ),
+    queryAll<{ id: string; title: string; tech_stack: string; deliverables: string }>(
+      `SELECT id, title, tech_stack, deliverables FROM services`
+    ),
+    queryAll<{
+      id: string;
+      full_name: string;
+      email: string;
+      company_name: string | null;
+      job_title: string | null;
+    }>(`SELECT id, full_name, email, company_name, job_title FROM profiles`),
+    queryAll<{ id: string; title: string }>(
+      `SELECT id, title FROM portfolio_projects WHERE deleted_at IS NULL`
+    ),
+    queryAll<{ id: string; source_project_id: string | null; customer_id: string | null }>(
+      `SELECT id, source_project_id, customer_id FROM testimonials`
+    ),
+  ]);
+
+  const serviceMap = new Map(rawServices.map((s) => [s.id, s]));
+  const profileMap = new Map(rawProfiles.map((p) => [p.id, p]));
+  const portfolioByTitle = new Map(rawPortfolio.map((p) => [p.title.toLowerCase(), p.id]));
+  const testimonialByProject = new Map<string, string>();
+  for (const t of rawTestimonials) {
+    if (t.source_project_id) testimonialByProject.set(t.source_project_id, t.id);
+  }
+
+  return rawProjects
+    .filter((pr) => profileMap.has(String(pr.customer_id)))
+    .map((pr) => {
+      const id = String(pr.id);
+      const title = String(pr.title);
+      const svc = serviceMap.get(String(pr.service_id));
+      const cust = profileMap.get(String(pr.customer_id))!;
+      return {
+        projectId: id,
+        projectCode: String(pr.project_code),
+        title,
+        summary: String(pr.summary),
+        status: String(pr.status),
+        serviceId: String(pr.service_id),
+        serviceTitle: svc?.title ?? "Custom Service",
+        techStack: svc ? toStringArray(svc.tech_stack) : [],
+        deliverables: svc ? toStringArray(svc.deliverables) : [],
+        customerId: cust.id,
+        customerName: cust.full_name,
+        customerEmail: cust.email,
+        companyName: cust.company_name,
+        jobTitle: cust.job_title,
+        existingCaseStudyId: portfolioByTitle.get(title.toLowerCase()) ?? null,
+        existingTestimonialId: testimonialByProject.get(id) ?? null,
+      };
+    });
+}
 
 export async function getAdminAnalyticsData() {
   if (!(await isD1Configured())) {

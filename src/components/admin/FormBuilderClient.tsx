@@ -2,55 +2,69 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowDown, ArrowUp, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Eye,
+  Pencil,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import {
   deleteServiceFormFieldAction,
   reorderServiceFormFieldsAction,
   upsertServiceFormFieldAction,
 } from "@/actions/catalog.actions";
+import { FORM_FIELD_PRESETS, FORM_OPTION_SET_PRESETS } from "@/lib/admin/presets";
 import type { DynamicFieldSpec } from "@/lib/validations/dynamic-form";
 import { FORM_FIELD_TYPES } from "@/lib/validations/services";
 import type { FormFieldType } from "@/types/database";
 import { DynamicServiceForm } from "@/components/services/DynamicServiceForm";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
-function toSnakeKey(label: string): string {
-  return label
+function formatFieldKey(input: string): string {
+  return input
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^[^a-z]+/, "")
-    .replace(/_+$/, "")
-    .slice(0, 60);
+    .slice(0, 64);
 }
 
-function optionsToText(options: DynamicFieldSpec["options"]): string {
+function optionsToLines(options: Array<{ label: string; value: string }>): string {
   return options.map((opt) => `${opt.label}|${opt.value}`).join("\n");
 }
 
-function parseOptionsLines(text: string): DynamicFieldSpec["options"] {
-  return text
+function parseOptionLines(raw: string): Array<{ label: string; value: string }> {
+  return raw
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [labelPart, valuePart] = line.split("|").map((p) => p.trim());
-      const label = labelPart || valuePart || "Option";
-      const value =
-        valuePart ||
-        label
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "_")
-          .replace(/^_+|_+$/g, "");
-      return { label, value };
-    });
+      const [labelPart, valPart] = line.split("|");
+      const label = (labelPart ?? "").trim();
+      const value = (valPart ?? formatFieldKey(label)).trim();
+      return { label, value: value || formatFieldKey(label) };
+    })
+    .filter((o) => o.label.length > 0 && o.value.length > 0);
 }
 
 export function FormBuilderClient({
@@ -64,341 +78,401 @@ export function FormBuilderClient({
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [presetId, setPresetId] = useState("");
   const [label, setLabel] = useState("");
   const [fieldKey, setFieldKey] = useState("");
   const [fieldType, setFieldType] = useState<FormFieldType>("text");
   const [placeholder, setPlaceholder] = useState("");
   const [helpText, setHelpText] = useState("");
   const [optionsText, setOptionsText] = useState("");
-  const [isRequired, setIsRequired] = useState(false);
+  const [isRequired, setIsRequired] = useState(true);
   const [isActive, setIsActive] = useState(true);
-  const [minVal, setMinVal] = useState("");
-  const [maxVal, setMaxVal] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
-    null
-  );
+
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const sortedFields = [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
+  const needsOptions =
+    fieldType === "select" || fieldType === "multiselect" || fieldType === "radio";
 
   function resetForm() {
     setEditingId(null);
+    setPresetId("");
     setLabel("");
     setFieldKey("");
     setFieldType("text");
     setPlaceholder("");
     setHelpText("");
     setOptionsText("");
-    setIsRequired(false);
+    setIsRequired(true);
     setIsActive(true);
-    setMinVal("");
-    setMaxVal("");
   }
 
-  function startEdit(field: DynamicFieldSpec) {
+  function loadField(field: DynamicFieldSpec) {
     setEditingId(field.id);
+    setPresetId("");
     setLabel(field.label);
     setFieldKey(field.fieldKey);
     setFieldType(field.fieldType);
     setPlaceholder(field.placeholder ?? "");
     setHelpText(field.helpText ?? "");
-    setOptionsText(optionsToText(field.options));
+    setOptionsText(optionsToLines(field.options));
     setIsRequired(field.isRequired);
     setIsActive(field.isActive);
-    setMinVal(field.validationRules.min !== undefined ? String(field.validationRules.min) : "");
-    setMaxVal(field.validationRules.max !== undefined ? String(field.validationRules.max) : "");
-    setFeedback(null);
+    setError(null);
   }
 
-  async function handleSave(e: React.FormEvent) {
+  function applyPreset(selectedPresetId: string) {
+    if (selectedPresetId === "__none__") {
+      setPresetId("");
+      return;
+    }
+    const preset = FORM_FIELD_PRESETS.find((p) => p.id === selectedPresetId);
+    if (!preset) return;
+
+    setPresetId(preset.id);
+    setLabel(preset.label);
+    setFieldKey(preset.fieldKey);
+    setFieldType(preset.fieldType);
+    setPlaceholder(preset.placeholder);
+    setHelpText(preset.helpText);
+    setOptionsText(optionsToLines(preset.options));
+    setIsRequired(preset.isRequired);
+    setIsActive(true);
+    setNotice(`Loaded "${preset.presetName}" preset — click Save Field to append.`);
+  }
+
+  async function saveField(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setFeedback(null);
+    setBusyKey("save");
+    setError(null);
+    setNotice(null);
 
-    const existingOrder = editingId
-      ? (fields.find((f) => f.id === editingId)?.displayOrder ?? fields.length)
-      : fields.length;
+    try {
+      const existing = sortedFields.find((f) => f.id === editingId);
+      const res = await upsertServiceFormFieldAction({
+        ...(editingId ? { id: editingId } : {}),
+        serviceId,
+        fieldKey: fieldKey || formatFieldKey(label),
+        label,
+        fieldType,
+        placeholder,
+        helpText,
+        options: needsOptions ? parseOptionLines(optionsText) : [],
+        validationRules: existing?.validationRules ?? {},
+        isRequired,
+        displayOrder: existing ? existing.displayOrder : sortedFields.length,
+        isActive,
+      });
 
-    const rules: { min?: number; max?: number } = {};
-    if (fieldType === "number") {
-      if (minVal.trim() !== "") rules.min = Number(minVal);
-      if (maxVal.trim() !== "") rules.max = Number(maxVal);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+
+      setNotice(editingId ? `Updated field "${label}".` : `Added field "${label}" to brief form.`);
+      resetForm();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
     }
-
-    const res = await upsertServiceFormFieldAction({
-      ...(editingId ? { id: editingId } : {}),
-      serviceId,
-      fieldKey,
-      label,
-      fieldType,
-      placeholder,
-      helpText,
-      options: ["select", "multiselect", "radio"].includes(fieldType)
-        ? parseOptionsLines(optionsText)
-        : [],
-      validationRules: rules,
-      isRequired,
-      displayOrder: existingOrder,
-      isActive,
-    });
-
-    setBusy(false);
-    if (!res.ok) {
-      setFeedback({ type: "error", message: res.error.message });
-      return;
-    }
-
-    setFeedback({ type: "success", message: editingId ? "Field updated." : "Field added." });
-    resetForm();
-    router.refresh();
   }
 
-  async function handleMove(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= fields.length) return;
-    const ids = fields.map((f) => f.id);
-    const [item] = ids.splice(index, 1);
-    if (!item) return;
-    ids.splice(target, 0, item);
+  async function moveField(index: number, direction: -1 | 1) {
+    const swapIndex = index + direction;
+    if (swapIndex < 0 || swapIndex >= sortedFields.length) return;
+    const reordered = [...sortedFields];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(swapIndex, 0, moved);
 
-    setBusy(true);
-    const res = await reorderServiceFormFieldsAction(serviceId, ids);
-    setBusy(false);
-    if (!res.ok) {
-      setFeedback({ type: "error", message: res.error.message });
-      return;
+    setBusyKey(`move:${moved.id}`);
+    setError(null);
+    try {
+      const res = await reorderServiceFormFieldsAction(
+        serviceId,
+        reordered.map((f) => f.id)
+      );
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      router.refresh();
+    } finally {
+      setBusyKey(null);
     }
-    router.refresh();
   }
 
-  async function handleDelete(fieldId: string) {
-    setBusy(true);
-    const res = await deleteServiceFormFieldAction(fieldId, serviceId);
-    setBusy(false);
-    if (!res.ok) {
-      setFeedback({ type: "error", message: res.error.message });
-      return;
+  async function removeField(field: DynamicFieldSpec) {
+    setBusyKey(`del:${field.id}`);
+    setError(null);
+    try {
+      const res = await deleteServiceFormFieldAction(field.id, serviceId);
+      if (!res.ok) {
+        setError(res.error.message);
+        return;
+      }
+      if (editingId === field.id) resetForm();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
     }
-    if (editingId === fieldId) resetForm();
-    router.refresh();
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <p className="text-secondary text-xs font-semibold tracking-widest uppercase">
-          Dynamic Form Builder
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          Dynamic Brief Form Builder — {serviceTitle}
+        </h1>
+        <p className="text-muted-foreground text-sm">
+          Insert curated brief questions in one click, pick field types cleanly, and preview what
+          customers see.
         </p>
-        <h1 className="text-foreground text-3xl font-bold tracking-tight">{serviceTitle}</h1>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr]">
-        <Card className="bg-card h-fit">
-          <CardHeader>
-            <CardTitle className="text-xl">
-              {editingId ? "Edit Field" : "Add Brief Field"}
-            </CardTitle>
-            <CardDescription>
-              Fields defined here generate both client inputs and strict server-side Zod rules.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSave} className="space-y-4">
-              {feedback ? (
-                <Alert variant={feedback.type === "error" ? "destructive" : "default"}>
-                  {feedback.type === "success" ? (
-                    <CheckCircle2 className="text-brand-green size-4" />
-                  ) : (
-                    <AlertCircle className="size-4" />
-                  )}
-                  <AlertTitle>{feedback.type === "success" ? "Saved" : "Error"}</AlertTitle>
-                  <AlertDescription>{feedback.message}</AlertDescription>
-                </Alert>
-              ) : null}
+      {error ? (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="fld-label">Field Label</Label>
+      {notice ? (
+        <Alert>
+          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Field Builder & 1-Click Presets */}
+        <Card className="h-fit lg:col-span-5">
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-lg">
+                {editingId ? "Edit Brief Question" : "Add Question / Field"}
+              </CardTitle>
+              <CardDescription>Choose a preset or configure a styled custom field.</CardDescription>
+            </div>
+            {editingId ? (
+              <Button type="button" variant="outline" size="sm" onClick={resetForm}>
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                New
+              </Button>
+            ) : null}
+          </CardHeader>
+
+          <CardContent>
+            <form onSubmit={saveField} className="space-y-4">
+              <div className="bg-muted/35 space-y-2 rounded-xl border p-3">
+                <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Sparkles className="text-primary h-3.5 w-3.5" />
+                  1-Click Field Preset Library
+                </Label>
+                <Select value={presetId || "__none__"} onValueChange={applyPreset}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Insert a standard client brief question..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Custom question (Manual)</SelectItem>
+                    {FORM_FIELD_PRESETS.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.presetName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="fb-label">Field Label</Label>
                   <Input
-                    id="fld-label"
+                    id="fb-label"
                     value={label}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setLabel(val);
-                      if (!editingId) setFieldKey(toSnakeKey(val));
+                      setLabel(e.target.value);
+                      if (!editingId) setFieldKey(formatFieldKey(e.target.value));
                     }}
+                    placeholder="Primary Audience & Goal"
                     required
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="fld-key">Field Key (snake_case)</Label>
+                <div className="space-y-1.5">
+                  <Label>Field Input Type</Label>
+                  <Select value={fieldType} onValueChange={(v) => setFieldType(v as FormFieldType)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {FORM_FIELD_TYPES.map((type) => (
+                        <SelectItem key={type} value={type} className="capitalize">
+                          {type}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="fb-key">Snapshot Key</Label>
                   <Input
-                    id="fld-key"
+                    id="fb-key"
                     value={fieldKey}
-                    onChange={(e) => setFieldKey(e.target.value)}
+                    onChange={(e) => setFieldKey(formatFieldKey(e.target.value))}
+                    placeholder="target_audience"
                     required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="fb-ph">Placeholder (Optional)</Label>
+                  <Input
+                    id="fb-ph"
+                    value={placeholder}
+                    onChange={(e) => setPlaceholder(e.target.value)}
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="fld-type">Field Type</Label>
-                <select
-                  id="fld-type"
-                  value={fieldType}
-                  onChange={(e) => setFieldType(e.target.value as FormFieldType)}
-                  className="border-input flex h-9 w-full rounded-lg border bg-transparent px-3 py-1 text-sm"
-                >
-                  {FORM_FIELD_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-1.5">
+                <Label htmlFor="fb-help">Help Text (Optional)</Label>
+                <Input
+                  id="fb-help"
+                  value={helpText}
+                  onChange={(e) => setHelpText(e.target.value)}
+                  placeholder="Shown beneath input to guide clients"
+                />
               </div>
 
-              {["select", "multiselect", "radio"].includes(fieldType) ? (
-                <div className="space-y-2">
-                  <Label htmlFor="fld-opts">Options (one per line: Label|value)</Label>
+              {needsOptions ? (
+                <div className="space-y-2 rounded-xl border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="fb-opts" className="text-xs font-semibold">
+                      Selectable Options (Label|value per line)
+                    </Label>
+                    <div className="flex flex-wrap gap-1">
+                      {FORM_OPTION_SET_PRESETS.map((optSet) => (
+                        <button
+                          key={optSet.id}
+                          type="button"
+                          onClick={() => setOptionsText(optSet.value)}
+                          className="hover:bg-muted rounded border px-2 py-0.5 text-[11px] font-medium"
+                        >
+                          {optSet.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <Textarea
-                    id="fld-opts"
+                    id="fb-opts"
                     rows={4}
                     value={optionsText}
                     onChange={(e) => setOptionsText(e.target.value)}
-                    placeholder={"Minimalist|minimal\nInteractive 3D|interactive_3d"}
+                    placeholder={"Clean Minimalist|minimalist\nEnterprise Corporate|enterprise"}
+                    required
                   />
                 </div>
               ) : null}
 
-              {fieldType === "number" ? (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="fld-min">Min Value</Label>
-                    <Input
-                      id="fld-min"
-                      type="number"
-                      value={minVal}
-                      onChange={(e) => setMinVal(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="fld-max">Max Value</Label>
-                    <Input
-                      id="fld-max"
-                      type="number"
-                      value={maxVal}
-                      onChange={(e) => setMaxVal(e.target.value)}
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="space-y-2">
-                <Label htmlFor="fld-ph">Placeholder (Optional)</Label>
-                <Input
-                  id="fld-ph"
-                  value={placeholder}
-                  onChange={(e) => setPlaceholder(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="fld-help">Help Text (Optional)</Label>
-                <Input
-                  id="fld-help"
-                  value={helpText}
-                  onChange={(e) => setHelpText(e.target.value)}
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-                  <Label htmlFor="fld-req">Required</Label>
-                  <Switch id="fld-req" checked={isRequired} onCheckedChange={setIsRequired} />
+                  <span className="text-xs font-medium">Required Field</span>
+                  <Switch checked={isRequired} onCheckedChange={setIsRequired} />
                 </div>
                 <div className="flex items-center justify-between rounded-lg border px-3 py-2">
-                  <Label htmlFor="fld-act">Active</Label>
-                  <Switch id="fld-act" checked={isActive} onCheckedChange={setIsActive} />
+                  <span className="text-xs font-medium">Active Live</span>
+                  <Switch checked={isActive} onCheckedChange={setIsActive} />
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={busy} className="bg-brand-gradient text-white">
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>{editingId ? "Update Field" : "Add Field"}</span>
-                </Button>
-                {editingId ? (
-                  <Button type="button" variant="outline" onClick={resetForm}>
-                    Cancel
-                  </Button>
-                ) : null}
-              </div>
+              <Button type="submit" disabled={busyKey !== null} className="w-full">
+                <Save className="mr-2 h-4 w-4" />
+                {busyKey === "save"
+                  ? "Saving Field..."
+                  : editingId
+                    ? "Update Brief Field"
+                    : "Save Field to Service"}
+              </Button>
             </form>
           </CardContent>
         </Card>
 
-        <div className="space-y-6">
-          <Card className="bg-card">
+        {/* Field Sequence + Live Preview */}
+        <div className="space-y-6 lg:col-span-7">
+          <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Configured Fields ({fields.length})</CardTitle>
+              <CardTitle className="text-lg">
+                Configured Questions ({sortedFields.length})
+              </CardTitle>
+              <CardDescription>
+                Submitted briefs capture an immutable snapshot of these exact fields.
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {fields.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No fields defined yet.</p>
+            <CardContent className="space-y-2.5">
+              {sortedFields.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  No custom brief fields configured yet — select a 1-click preset on the left.
+                </p>
               ) : (
-                fields.map((f, index) => (
+                sortedFields.map((f, idx) => (
                   <div
                     key={f.id}
-                    className="bg-background flex items-center justify-between gap-3 rounded-xl border p-3"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"
                   >
-                    <div className="space-y-0.5">
+                    <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold">{f.label}</span>
+                        <span className="font-semibold">{f.label}</span>
                         <Badge variant="outline" className="font-mono text-[10px]">
                           {f.fieldType}
                         </Badge>
                         {f.isRequired ? <Badge variant="secondary">Required</Badge> : null}
-                        {!f.isActive ? <Badge variant="outline">Hidden</Badge> : null}
+                        {!f.isActive ? <Badge variant="destructive">Hidden</Badge> : null}
                       </div>
                       <p className="text-muted-foreground font-mono text-xs">{f.fieldKey}</p>
                     </div>
+
                     <div className="flex items-center gap-1">
                       <Button
                         type="button"
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
-                        disabled={busy || index === 0}
-                        aria-label="Move up"
-                        onClick={() => handleMove(index, -1)}
+                        disabled={idx === 0 || busyKey !== null}
+                        onClick={() => moveField(idx, -1)}
+                        aria-label="Move field up"
                       >
-                        <ArrowUp className="size-3.5" />
+                        <ArrowUp className="h-4 w-4" />
                       </Button>
                       <Button
                         type="button"
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
-                        disabled={busy || index === fields.length - 1}
-                        aria-label="Move down"
-                        onClick={() => handleMove(index, 1)}
+                        disabled={idx === sortedFields.length - 1 || busyKey !== null}
+                        onClick={() => moveField(idx, 1)}
+                        aria-label="Move field down"
                       >
-                        <ArrowDown className="size-3.5" />
+                        <ArrowDown className="h-4 w-4" />
                       </Button>
                       <Button
                         type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={`Edit ${f.label}`}
-                        onClick={() => startEdit(f)}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => loadField(f)}
                       >
-                        <Pencil className="size-3.5" />
+                        <Pencil className="mr-1 h-3.5 w-3.5" />
+                        Edit
                       </Button>
                       <Button
                         type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        disabled={busy}
-                        aria-label={`Delete ${f.label}`}
-                        onClick={() => handleDelete(f.id)}
+                        size="icon"
+                        variant="outline"
+                        disabled={busyKey !== null}
+                        onClick={() => removeField(f)}
+                        aria-label="Delete field"
                       >
-                        <Trash2 className="text-destructive size-3.5" />
+                        <Trash2 className="text-destructive h-4 w-4" />
                       </Button>
                     </div>
                   </div>
@@ -407,13 +481,15 @@ export function FormBuilderClient({
             </CardContent>
           </Card>
 
-          <Card className="bg-card">
+          <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Live Brief Preview</CardTitle>
-              <CardDescription>Exactly how customers see this service intake form.</CardDescription>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Eye className="text-primary h-4 w-4" />
+                Live Customer Intake Preview
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <DynamicServiceForm fields={fields} mode="preview" />
+              <DynamicServiceForm fields={sortedFields} mode="preview" />
             </CardContent>
           </Card>
         </div>

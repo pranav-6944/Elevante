@@ -563,9 +563,9 @@ export async function upsertQuotationAction(
           `UPDATE quotations
            SET title = ?1, scope_summary = ?2, subtotal_minor = ?3, discount_minor = ?4,
                tax_minor = ?5, total_minor = ?6, currency = ?7, estimated_duration = ?8,
-               valid_until = ?9, terms = ?10, status = ?11, sent_at = COALESCE(?12, sent_at),
-               updated_at = ?13
-           WHERE id = ?14`,
+               revision_limit = ?9, valid_until = ?10, terms = ?11, status = ?12,
+               sent_at = COALESCE(?13, sent_at), updated_at = ?14
+           WHERE id = ?15`,
           [
             parsed.data.title,
             parsed.data.scopeSummary,
@@ -575,6 +575,7 @@ export async function upsertQuotationAction(
             totals.totalMinor,
             parsed.data.currency,
             parsed.data.estimatedDuration || null,
+            parsed.data.revisionLimit,
             parsed.data.validUntil || null,
             parsed.data.terms || null,
             targetStatus,
@@ -601,9 +602,9 @@ export async function upsertQuotationAction(
         await execRun(
           `INSERT INTO quotations (
              id, project_id, quote_number, version, title, scope_summary, subtotal_minor,
-             discount_minor, tax_minor, total_minor, currency, estimated_duration, valid_until,
-             terms, status, created_by, sent_at, created_at, updated_at
-           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18)`,
+             discount_minor, tax_minor, total_minor, currency, estimated_duration, revision_limit,
+             valid_until, terms, status, created_by, sent_at, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?19)`,
           [
             quotationId,
             project.id,
@@ -617,6 +618,7 @@ export async function upsertQuotationAction(
             totals.totalMinor,
             parsed.data.currency,
             parsed.data.estimatedDuration || null,
+            parsed.data.revisionLimit,
             parsed.data.validUntil || null,
             parsed.data.terms || null,
             targetStatus,

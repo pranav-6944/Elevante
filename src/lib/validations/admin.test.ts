@@ -6,6 +6,9 @@ import {
   canActorToggleProfileStatus,
   portfolioUpsertSchema,
   quotationUpsertSchema,
+  teamMemberInviteSchema,
+  testimonialUpsertSchema,
+  userRoleChangeSchema,
 } from "./admin.ts";
 
 test("calculateQuotationTotals computes server-side line totals and rejects excessive discounts", () => {
@@ -115,4 +118,63 @@ test("portfolioUpsertSchema validates slugs and blocks unsafe liveUrl protocols"
     isPublished: true,
   });
   assert.equal(good.success, true);
+});
+
+test("Team & Role restricts customers out, and Testimonials enforce 3.0 to 5.0 ratings in 0.5 steps", () => {
+  assert.equal(
+    userRoleChangeSchema.safeParse({
+      targetUserId: "11111111-1111-4111-8111-111111111111",
+      roleSlug: "customer",
+      isActive: true,
+    }).success,
+    false
+  );
+
+  assert.equal(
+    userRoleChangeSchema.safeParse({
+      targetUserId: "11111111-1111-4111-8111-111111111111",
+      roleSlug: "staff",
+      isActive: true,
+    }).success,
+    true
+  );
+
+  assert.equal(
+    teamMemberInviteSchema.safeParse({
+      fullName: "Aarav Mehta",
+      email: "aarav@elevantes.com",
+      roleTitle: "Principal Full-Stack Engineer",
+      department: "Engineering & Web",
+      rbacRole: "staff",
+      skills: ["Next.js", "Cloudflare Workers"],
+    }).success,
+    true
+  );
+
+  assert.equal(
+    testimonialUpsertSchema.safeParse({
+      authorName: "Riya Sharma",
+      quote: "Clean delivery, clear portal milestones, and measurable conversion improvements.",
+      rating: 4.5,
+    }).success,
+    true
+  );
+
+  assert.equal(
+    testimonialUpsertSchema.safeParse({
+      authorName: "Riya Sharma",
+      quote: "Rating below good threshold.",
+      rating: 2.5,
+    }).success,
+    false
+  );
+
+  assert.equal(
+    testimonialUpsertSchema.safeParse({
+      authorName: "Riya Sharma",
+      quote: "Non-half step rating should be rejected.",
+      rating: 4.3,
+    }).success,
+    false
+  );
 });

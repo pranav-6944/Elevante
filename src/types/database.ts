@@ -200,6 +200,10 @@ export type Database = {
           profile_id: string | null;
           full_name: string;
           role_title: string;
+          department: string | null;
+          email: string | null;
+          phone: string | null;
+          skills: string[];
           is_founder: boolean;
           bio: string | null;
           avatar_media_id: string | null;
@@ -215,6 +219,10 @@ export type Database = {
           profile_id?: string | null;
           full_name: string;
           role_title: string;
+          department?: string | null;
+          email?: string | null;
+          phone?: string | null;
+          skills?: string[];
           is_founder?: boolean;
           bio?: string | null;
           avatar_media_id?: string | null;
@@ -230,6 +238,10 @@ export type Database = {
           profile_id?: string | null;
           full_name?: string;
           role_title?: string;
+          department?: string | null;
+          email?: string | null;
+          phone?: string | null;
+          skills?: string[];
           is_founder?: boolean;
           bio?: string | null;
           avatar_media_id?: string | null;
@@ -303,6 +315,7 @@ export type Database = {
           starting_price_minor: number | null;
           currency: string;
           thumbnail_media_id: string | null;
+          packages_json?: Json;
           display_order: number;
           is_featured: boolean;
           is_published: boolean;
@@ -426,6 +439,9 @@ export type Database = {
           priority: ProjectPriority;
           desired_deadline: string | null;
           budget_range: string | null;
+          revisions_included?: number;
+          revisions_used?: number;
+          service_tier?: string | null;
           form_schema_snapshot: Json;
           submitted_at: string;
           completed_at: string | null;
@@ -520,6 +536,7 @@ export type Database = {
           total_minor: number;
           currency: string;
           estimated_duration: string | null;
+          revision_limit?: number;
           terms: string | null;
           status: QuotationStatus;
           valid_until: string | null;
@@ -843,6 +860,8 @@ export type Database = {
         Row: {
           id: string;
           portfolio_project_id: string | null;
+          source_project_id?: string | null;
+          customer_id?: string | null;
           author_name: string;
           author_role: string | null;
           company: string | null;

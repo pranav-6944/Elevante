@@ -3,12 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
+  CheckCircle2,
   Clock,
   Download,
   FileText,
   FolderOpen,
   MessageSquare,
   Receipt,
+  RefreshCw,
 } from "lucide-react";
 import { z } from "zod";
 import { requireAuthOrRedirect } from "@/lib/auth/guards";
@@ -19,6 +21,7 @@ import { getStorageBackendInfo } from "@/lib/storage/blobs";
 import { formatFileSize, formatMoneyMinor, formatShortDate } from "@/lib/utils/format";
 import { PROJECT_STATUS_META } from "@/lib/validations/projects";
 import { EmptyState } from "@/components/common/EmptyState";
+import { DeliveryReviewPanel } from "@/components/portal/DeliveryReviewPanel";
 import { MilestonePaymentsPanel } from "@/components/portal/MilestonePaymentsPanel";
 import { ProjectAttachmentUploader } from "@/components/portal/ProjectAttachmentUploader";
 import { ProjectStatusBadge } from "@/components/portal/ProjectStatusBadge";
@@ -67,8 +70,17 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
     notFound();
   }
 
-  const { project, responses, statusHistory, files, deliverables, quotations, payments, messages } =
-    detail;
+  const {
+    project,
+    responses,
+    statusHistory,
+    files,
+    deliverables,
+    quotations,
+    payments,
+    messages,
+    existingReview,
+  } = detail;
   const acceptedQuotation = quotations.find((q) => q.status === "accepted") ?? null;
   const paymentSchedule = resolveMilestoneSchedule({
     projectStatus: project.status,
@@ -76,6 +88,27 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
     payments,
   });
   const activePaymentDue = paymentSchedule.advance.canShowQr || paymentSchedule.final.canShowQr;
+
+  const currentStageIndex =
+    project.status === "completed"
+      ? 4
+      : project.status === "review_ready"
+        ? 3
+        : project.status === "quote_accepted" || project.status === "in_progress"
+          ? 2
+          : project.status === "quoted"
+            ? 1
+            : 0;
+  const milestoneSteps = [
+    "Brief Submitted",
+    "Proposal Sent",
+    "Advance & Build",
+    "Delivery Review",
+    "Completed",
+  ];
+  const orderAgainHref = project.serviceSlug
+    ? `/dashboard/projects/new?service=${encodeURIComponent(project.serviceSlug)}&tier=${encodeURIComponent(project.service_tier || "growth")}&title=${encodeURIComponent(`${project.title} — Next Phase`)}`
+    : `/dashboard/projects/new?title=${encodeURIComponent(`${project.title} — Next Phase`)}`;
 
   return (
     <div className="space-y-8">
@@ -105,10 +138,56 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
               ) : (
                 <Badge variant="secondary">{project.serviceTitle}</Badge>
               )}
+              {project.service_tier ? (
+                <Badge variant="outline" className="capitalize">
+                  {project.service_tier} tier
+                </Badge>
+              ) : null}
+              <Badge variant="outline">
+                Revisions: {project.revisions_used ?? 0} / {project.revisions_included ?? 2}
+              </Badge>
             </div>
             <h1 className="text-foreground text-2xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">
               {project.title}
             </h1>
+          </div>
+
+          <Button asChild variant="outline" size="sm" className="w-fit shrink-0">
+            <Link href={orderAgainHref}>
+              <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+              <span>Order Similar Project</span>
+            </Link>
+          </Button>
+        </div>
+
+        {/* 5-Stage Milestone Progress Stepper */}
+        <div className="bg-card rounded-2xl border p-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {milestoneSteps.map((stepLabel, idx) => {
+              const reached = project.status !== "cancelled" && idx <= currentStageIndex;
+              const isCurrent = project.status !== "cancelled" && idx === currentStageIndex;
+              return (
+                <div
+                  key={stepLabel}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    isCurrent
+                      ? "border-primary bg-primary/5 font-semibold"
+                      : reached
+                        ? "border-emerald-500/35 bg-emerald-500/5"
+                        : "text-muted-foreground opacity-75"
+                  }`}
+                >
+                  {reached ? (
+                    <CheckCircle2 className="text-brand-green size-3.5 shrink-0" />
+                  ) : (
+                    <span className="bg-muted text-muted-foreground inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px]">
+                      {idx + 1}
+                    </span>
+                  )}
+                  <span className="truncate">{stepLabel}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -155,6 +234,14 @@ async function ProjectDetailContent({ params }: { params: Promise<{ id: string }
           <Badge className="bg-emerald-600 text-white">Action Required</Badge>
         </div>
       ) : null}
+
+      <DeliveryReviewPanel
+        projectId={project.id}
+        projectStatus={project.status}
+        revisionsIncluded={project.revisions_included ?? 2}
+        revisionsUsed={project.revisions_used ?? 0}
+        existingReview={existingReview}
+      />
 
       <Tabs defaultValue={activePaymentDue ? "quotations" : "brief"} className="space-y-6">
         <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1.5 p-1.5 sm:flex-wrap lg:w-fit lg:flex-nowrap">

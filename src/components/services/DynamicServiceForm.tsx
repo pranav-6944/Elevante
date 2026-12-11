@@ -11,6 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 interface DynamicServiceFormProps {
@@ -153,20 +160,43 @@ export function DynamicServiceForm({
                 {...register(field.fieldKey)}
               />
             ) : field.fieldType === "select" ? (
-              <select
-                id={inputId}
-                disabled={mode === "preview"}
-                aria-invalid={Boolean(fieldError)}
-                className="border-input focus-visible:border-ring focus-visible:ring-ring/50 flex h-9 w-full rounded-lg border bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:ring-3 focus-visible:outline-none disabled:opacity-70"
-                {...register(field.fieldKey)}
-              >
-                <option value="">{field.placeholder || "Select an option..."}</option>
-                {field.options.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <Controller
+                name={field.fieldKey}
+                control={control}
+                render={({ field: ctrl }) => {
+                  const rawVal = typeof ctrl.value === "string" ? ctrl.value : "";
+                  return (
+                    <Select
+                      value={rawVal}
+                      disabled={mode === "preview"}
+                      onValueChange={(val) => {
+                        ctrl.onChange(val === "__empty__" ? "" : val);
+                        emitDraftChange();
+                      }}
+                    >
+                      <SelectTrigger
+                        id={inputId}
+                        className="w-full"
+                        aria-invalid={Boolean(fieldError)}
+                      >
+                        <SelectValue placeholder={field.placeholder || "Select an option..."} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {!field.isRequired ? (
+                          <SelectItem value="__empty__">
+                            {field.placeholder || "Select an option..."}
+                          </SelectItem>
+                        ) : null}
+                        {field.options.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  );
+                }}
+              />
             ) : field.fieldType === "radio" ? (
               <Controller
                 name={field.fieldKey}

@@ -111,6 +111,7 @@ export const quotationUpsertSchema = z.object({
     .length(3, "Currency must be a 3-letter ISO code.")
     .default("INR"),
   estimatedDuration: z.string().trim().max(100).optional().or(z.literal("")),
+  revisionLimit: z.coerce.number().int().min(0).max(20).default(2),
   validUntil: z
     .string()
     .trim()
@@ -175,6 +176,7 @@ export function calculateQuotationTotals(
 export const portfolioUpsertSchema = z.object({
   id: optionalUuidSchema,
   serviceId: optionalUuidSchema,
+  sourceProjectId: optionalUuidSchema,
   title: z.string().trim().min(3, "Project title is required.").max(160),
   slug: z
     .string()
@@ -203,11 +205,19 @@ export type PortfolioUpsertInput = z.infer<typeof portfolioUpsertSchema>;
 export const testimonialUpsertSchema = z.object({
   id: optionalUuidSchema,
   portfolioProjectId: optionalUuidSchema,
+  sourceProjectId: optionalUuidSchema,
+  customerId: optionalUuidSchema,
   authorName: z.string().trim().min(2, "Author name is required.").max(120),
   authorRole: z.string().trim().max(120).optional().or(z.literal("")),
   company: z.string().trim().max(120).optional().or(z.literal("")),
   quote: z.string().trim().min(15, "Testimonial quote must be at least 15 characters.").max(1200),
-  rating: z.coerce.number().int().min(1).max(5).nullable().optional(),
+  rating: z.coerce
+    .number()
+    .min(3, "Testimonial rating must be between 3.0 and 5.0.")
+    .max(5, "Testimonial rating must be between 3.0 and 5.0.")
+    .refine((v) => Math.round(v * 2) === v * 2, "Rating must advance in 0.5 star steps.")
+    .nullable()
+    .optional(),
   displayOrder: z.coerce.number().int().min(0).max(999).default(0),
   isFeatured: z.boolean().default(false),
   isPublished: z.boolean().default(false),
@@ -220,6 +230,16 @@ export const teamMemberUpsertSchema = z.object({
   profileId: optionalUuidSchema,
   fullName: z.string().trim().min(2, "Full name is required.").max(120),
   roleTitle: z.string().trim().min(2, "Role title is required.").max(120),
+  department: z.string().trim().max(100).optional().or(z.literal("")),
+  email: z
+    .string()
+    .trim()
+    .email("Enter a valid member email address.")
+    .max(160)
+    .optional()
+    .or(z.literal("")),
+  phone: z.string().trim().max(30).optional().or(z.literal("")),
+  skills: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
   isFounder: z.boolean().default(false),
   bio: z.string().trim().max(1500).optional().or(z.literal("")),
   avatarMediaId: optionalUuidSchema,
@@ -233,9 +253,31 @@ export const teamMemberUpsertSchema = z.object({
 
 export type TeamMemberUpsertInput = z.infer<typeof teamMemberUpsertSchema>;
 
+export const teamMemberInviteSchema = z.object({
+  id: optionalUuidSchema,
+  profileId: optionalUuidSchema,
+  fullName: z.string().trim().min(2, "Full name is required.").max(120),
+  email: z.string().trim().toLowerCase().email("Valid team email is required.").max(160),
+  phone: z.string().trim().max(30).optional().or(z.literal("")),
+  roleTitle: z.string().trim().min(2, "Select or provide a role title.").max(120),
+  department: z.string().trim().min(2, "Select a department.").max(100),
+  rbacRole: z.enum(["staff", "admin", "super_admin"]).default("staff"),
+  skills: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  bio: z.string().trim().max(1500).optional().or(z.literal("")),
+  linkedinUrl: optionalHttpUrlSchema,
+  githubUrl: optionalHttpUrlSchema,
+  displayOrder: z.coerce.number().int().min(0).max(999).default(0),
+  isFounder: z.boolean().default(false),
+  isPublic: z.boolean().default(true),
+  isActive: z.boolean().default(true),
+  sendInviteEmail: z.boolean().default(true),
+});
+
+export type TeamMemberInviteInput = z.infer<typeof teamMemberInviteSchema>;
+
 export const userRoleChangeSchema = z.object({
   targetUserId: z.string().uuid("Invalid target user ID."),
-  roleSlug: z.enum(["customer", "staff", "admin", "super_admin"]),
+  roleSlug: z.enum(["staff", "admin", "super_admin"]),
   isActive: z.boolean(),
 });
 

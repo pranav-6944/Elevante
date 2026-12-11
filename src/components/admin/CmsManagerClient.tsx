@@ -11,6 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -321,19 +328,22 @@ export function CmsManagerClient({
 
                   <div className="space-y-2">
                     <Label htmlFor="faq-svc">Link to Service (Optional)</Label>
-                    <select
-                      id="faq-svc"
-                      value={faqServiceId}
-                      onChange={(e) => setFaqServiceId(e.target.value)}
-                      className="border-input flex h-9 w-full rounded-lg border bg-transparent px-3 py-1 text-sm"
+                    <Select
+                      value={faqServiceId || "__general__"}
+                      onValueChange={(v) => setFaqServiceId(v === "__general__" ? "" : v)}
                     >
-                      <option value="">General FAQ (All Pages)</option>
-                      {services.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger id="faq-svc" className="w-full">
+                        <SelectValue placeholder="General FAQ (All Pages)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__general__">General FAQ (All Pages)</SelectItem>
+                        {services.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.title}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="space-y-2">

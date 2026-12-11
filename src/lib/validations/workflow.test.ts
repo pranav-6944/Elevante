@@ -7,7 +7,11 @@ import { buildPaymentReceiptHtml } from "../payments/receipt.ts";
 import {
   adminVerifyPaymentSchema,
   buildDeliverableStoragePath,
+  canClientReviewDelivery,
+  canClientSubmitProjectReview,
   canCustomerRespondToQuotation,
+  clientDeliveryReviewSchema,
+  clientTestimonialSubmitSchema,
   customerQuotationResponseSchema,
   getNextProjectStatusAfterMessage,
   MAX_DELIVERABLE_BYTES,
@@ -286,4 +290,57 @@ test("UPI UTR submission, admin verification, and receipt HTML escaping validate
   assert.equal(html.includes("<script>alert(1)</script>"), false);
   assert.equal(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), true);
   assert.equal(html.includes("RCP-1001"), true);
+});
+
+test("Client delivery approval, revision limit tracker, and completed review gating enforce rules", () => {
+  assert.equal(
+    canClientReviewDelivery({
+      status: "in_progress",
+      decision: "approved",
+      revisionsUsed: 0,
+      revisionsIncluded: 2,
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    canClientReviewDelivery({
+      status: "review_ready",
+      decision: "revision_requested",
+      revisionsUsed: 2,
+      revisionsIncluded: 2,
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    canClientReviewDelivery({
+      status: "review_ready",
+      decision: "revision_requested",
+      revisionsUsed: 1,
+      revisionsIncluded: 2,
+    }).ok,
+    true
+  );
+
+  assert.equal(
+    clientDeliveryReviewSchema.safeParse({
+      projectId: "11111111-1111-4111-8111-111111111111",
+      decision: "revision_requested",
+      note: "fix",
+    }).success,
+    false
+  );
+
+  assert.equal(canClientSubmitProjectReview("review_ready").ok, false);
+  assert.equal(canClientSubmitProjectReview("completed").ok, true);
+
+  assert.equal(
+    clientTestimonialSubmitSchema.safeParse({
+      projectId: "11111111-1111-4111-8111-111111111111",
+      rating: 4.5,
+      quote: "Structured milestones and reliable release workflow.",
+    }).success,
+    true
+  );
 });

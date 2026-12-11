@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Receipt, Send, Trash2 } from "lucide-react";
+import { Plus, Receipt, Send, Sparkles, Trash2 } from "lucide-react";
 import { upsertQuotationAction } from "@/actions/admin-ops.actions";
+import { QUOTATION_SCOPE_TEMPLATES, REVISION_LIMIT_OPTIONS } from "@/lib/admin/presets";
 import type {
   AdminPaymentRecord,
   AdminProjectListItem,
@@ -26,92 +27,119 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
-interface DraftItemRow {
+interface DraftItem {
   title: string;
   description: string;
   quantity: number;
   unitPriceMajor: string;
 }
 
+function toMinor(majorStr: string): number {
+  const num = Number(majorStr);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.round(num * 100);
+}
+
 export function QuotationsManager({
   quotations,
   projects,
-  payments = [],
+  payments,
   initialProjectId,
 }: {
   quotations: AdminQuotationItemRecord[];
   projects: AdminProjectListItem[];
-  payments?: AdminPaymentRecord[];
+  payments: AdminPaymentRecord[];
   initialProjectId?: string;
 }) {
   const router = useRouter();
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState<string>(
+  const defaultProjectId =
     initialProjectId && projects.some((p) => p.id === initialProjectId)
       ? initialProjectId
-      : (projects[0]?.id ?? "")
-  );
+      : (projects[0]?.id ?? "");
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState("");
+  const [projectId, setProjectId] = useState(defaultProjectId);
   const [title, setTitle] = useState("");
   const [scopeSummary, setScopeSummary] = useState("");
-  const [currency, setCurrency] = useState("INR");
   const [discountMajor, setDiscountMajor] = useState("0");
   const [taxMajor, setTaxMajor] = useState("0");
-  const [estimatedDuration, setEstimatedDuration] = useState("");
+  const [currency, setCurrency] = useState("INR");
+  const [estimatedDuration, setEstimatedDuration] = useState("2–4 weeks");
+  const [revisionLimit, setRevisionLimit] = useState("2");
   const [validUntil, setValidUntil] = useState("");
   const [terms, setTerms] = useState(
-    "Work begins after quotation acceptance and 50% advance settlement. Digital milestone settlements (50% advance, 50% upon completed project submission) are accepted via verified UPI inside the ELEVANTE Client Portal; Cash on Delivery is not supported."
+    "50% advance milestone before kick-off, remaining 50% milestone upon final preview delivery. Final receipt issued automatically upon verification."
   );
-  const [items, setItems] = useState<DraftItemRow[]>([
-    { title: "Core Engineering & Delivery", description: "", quantity: 1, unitPriceMajor: "25000" },
+  const [items, setItems] = useState<DraftItem[]>([
+    { title: "Core Engineering & Delivery", description: "", quantity: 1, unitPriceMajor: "0" },
   ]);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
     null
   );
 
-  function toMinor(val: string): number {
-    const parsed = Number(val);
-    if (!Number.isFinite(parsed) || parsed < 0) return 0;
-    return Math.round(parsed * 100);
-  }
-
-  const previewSubtotalMinor = items.reduce(
-    (sum, item) => sum + Math.max(1, item.quantity) * toMinor(item.unitPriceMajor),
-    0
-  );
-  const previewTotalMinor = Math.max(
-    0,
-    previewSubtotalMinor - toMinor(discountMajor) + toMinor(taxMajor)
-  );
+  const previewTotalMinor = useMemo(() => {
+    const subtotal = items.reduce(
+      (sum, item) => sum + (Number(item.quantity) || 0) * toMinor(item.unitPriceMajor),
+      0
+    );
+    return Math.max(0, subtotal - toMinor(discountMajor) + toMinor(taxMajor));
+  }, [discountMajor, items, taxMajor]);
 
   function resetForm() {
     setEditingId(null);
+    setTemplateId("");
     setTitle("");
     setScopeSummary("");
-    setCurrency("INR");
     setDiscountMajor("0");
     setTaxMajor("0");
-    setEstimatedDuration("");
+    setEstimatedDuration("2–4 weeks");
+    setRevisionLimit("2");
     setValidUntil("");
     setItems([
-      {
-        title: "Core Engineering & Delivery",
-        description: "",
-        quantity: 1,
-        unitPriceMajor: "25000",
-      },
+      { title: "Core Engineering & Delivery", description: "", quantity: 1, unitPriceMajor: "0" },
     ]);
   }
 
-  function loadForEdit(q: AdminQuotationItemRecord, asNewVersion = false) {
+  function applyScopeTemplate(nextId: string) {
+    if (nextId === "__none__") {
+      setTemplateId("");
+      return;
+    }
+    const tpl = QUOTATION_SCOPE_TEMPLATES.find((t) => t.id === nextId);
+    if (!tpl) return;
+
+    setTemplateId(tpl.id);
+    setTitle(tpl.title);
+    setScopeSummary(tpl.scopeSummary);
+    setEstimatedDuration(tpl.estimatedDuration);
+    setRevisionLimit(String(tpl.revisionLimit));
+    setItems(
+      tpl.items.map((it) => ({
+        title: it.title,
+        description: it.description,
+        quantity: it.quantity,
+        unitPriceMajor: it.unitPriceMajor,
+      }))
+    );
+    setFeedback({
+      type: "success",
+      message: `Loaded "${tpl.label}" — review pricing and line items before sending.`,
+    });
+  }
+
+  function loadForEdit(q: AdminQuotationItemRecord, asNewVersion: boolean) {
     setEditingId(asNewVersion ? null : q.id);
+    setTemplateId("");
     setProjectId(q.project_id);
-    setTitle(asNewVersion ? `${q.title} (Revised)` : q.title);
+    setTitle(q.title);
     setScopeSummary(q.scope_summary);
-    setCurrency(q.currency);
     setDiscountMajor((q.discount_minor / 100).toFixed(0));
     setTaxMajor((q.tax_minor / 100).toFixed(0));
+    setCurrency(q.currency);
     setEstimatedDuration(q.estimated_duration ?? "");
+    setRevisionLimit(String(q.revision_limit ?? 2));
     setValidUntil(q.valid_until ?? "");
     setTerms(q.terms ?? "");
     setItems(
@@ -140,6 +168,7 @@ export function QuotationsManager({
       taxMinor: toMinor(taxMajor),
       currency,
       estimatedDuration,
+      revisionLimit: Number(revisionLimit) || 2,
       validUntil,
       terms,
       dispatchNow,
@@ -176,8 +205,8 @@ export function QuotationsManager({
         </p>
         <h1 className="text-foreground text-3xl font-bold tracking-tight">Quotation Management</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Create versioned line-item proposals; line totals and grand totals are recomputed strictly
-          on the server.
+          Build proposals from 1-click scope templates with included revision limits and
+          server-computed totals.
         </p>
       </div>
 
@@ -201,6 +230,26 @@ export function QuotationsManager({
                 </Alert>
               ) : null}
 
+              <div className="bg-muted/35 space-y-2 rounded-xl border p-3">
+                <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Sparkles className="text-primary h-3.5 w-3.5" />
+                  1-Click Quotation Scope Template
+                </Label>
+                <Select value={templateId || "__none__"} onValueChange={applyScopeTemplate}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Choose a proposal template..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Write scope manually</SelectItem>
+                    {QUOTATION_SCOPE_TEMPLATES.map((tpl) => (
+                      <SelectItem key={tpl.id} value={tpl.id}>
+                        {tpl.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="qt-project">Target Project</Label>
                 <Select
@@ -208,7 +257,7 @@ export function QuotationsManager({
                   onValueChange={setProjectId}
                   disabled={Boolean(editingId)}
                 >
-                  <SelectTrigger id="qt-project">
+                  <SelectTrigger id="qt-project" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -234,7 +283,7 @@ export function QuotationsManager({
                 <div className="space-y-2">
                   <Label htmlFor="qt-currency">Currency</Label>
                   <Select value={currency} onValueChange={setCurrency}>
-                    <SelectTrigger id="qt-currency">
+                    <SelectTrigger id="qt-currency" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -344,7 +393,7 @@ export function QuotationsManager({
                 ))}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="qt-discount">Discount ({currency})</Label>
                   <Input
@@ -364,6 +413,21 @@ export function QuotationsManager({
                     value={taxMajor}
                     onChange={(e) => setTaxMajor(e.target.value)}
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Included Revisions</Label>
+                  <Select value={revisionLimit} onValueChange={setRevisionLimit}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {REVISION_LIMIT_OPTIONS.map((cnt) => (
+                        <SelectItem key={cnt} value={String(cnt)}>
+                          {cnt} revision round{cnt > 1 ? "s" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
@@ -451,6 +515,7 @@ export function QuotationsManager({
                         <Badge variant="outline" className="capitalize">
                           {q.status.replace("_", " ")}
                         </Badge>
+                        <Badge variant="secondary">{q.revision_limit ?? 2} rev</Badge>
                       </div>
                       <span className="text-foreground font-bold">
                         {formatMoneyMinor(q.total_minor, q.currency)}

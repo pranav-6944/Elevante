@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveServicePackages, type ServicePackageTier } from "@/lib/admin/presets";
 import { isD1Configured, parseJsonValue, queryAll, queryOne, toBool } from "@/lib/db/d1";
 import { parsePaymentMetadata, type ProjectPaymentRecord } from "@/lib/payments/milestones";
 import {
@@ -28,6 +29,7 @@ export interface PortalServiceOption {
   pricingMode: PricingMode;
   startingPriceMinor: number | null;
   currency: string;
+  packages: ServicePackageTier[];
   fields: DynamicFieldSpec[];
 }
 
@@ -40,6 +42,15 @@ export interface CustomerQuotationDetail extends QuotationRow {
   items: QuotationItemRow[];
 }
 
+export interface CustomerProjectReviewSummary {
+  id: string;
+  rating: number | null;
+  quote: string;
+  author_role: string | null;
+  company: string | null;
+  is_published: boolean;
+}
+
 export interface CustomerProjectDetailData {
   project: CustomerProjectSummary;
   responses: ProjectFormResponseRow[];
@@ -49,6 +60,7 @@ export interface CustomerProjectDetailData {
   quotations: CustomerQuotationDetail[];
   payments: ProjectPaymentRecord[];
   messages: ProjectMessageRow[];
+  existingReview: CustomerProjectReviewSummary | null;
 }
 
 export function mapPaymentRecordRow(row: Record<string, unknown>): ProjectPaymentRecord {
@@ -105,6 +117,9 @@ export function mapProjectRequestRow(row: Record<string, unknown>): ProjectReque
     desired_deadline: (row.desired_deadline as string | null) ?? null,
     budget_range: (row.budget_range as string | null) ?? null,
     form_schema_snapshot: parseJsonValue<Json>(row.form_schema_snapshot, []),
+    service_tier: (row.service_tier as string | null) ?? null,
+    revisions_included: Number(row.revisions_included ?? 2),
+    revisions_used: Number(row.revisions_used ?? 0),
     submitted_at: String(row.submitted_at),
     completed_at: (row.completed_at as string | null) ?? null,
     created_at: String(row.created_at),
@@ -263,6 +278,7 @@ export async function getCustomerProjectDetail(
     quotations,
     rawPayments,
     rawMessages,
+    rawReview,
   ] = await Promise.all([
     queryOne<{ id: string; title: string; slug: string }>(
       `SELECT id, title, slug FROM services WHERE id = ?1`,
@@ -294,6 +310,10 @@ export async function getCustomerProjectDetail(
     ),
     queryAll<Record<string, unknown>>(
       `SELECT * FROM project_messages WHERE project_id = ?1 AND is_internal_note = 0 ORDER BY created_at ASC`,
+      [project.id]
+    ),
+    queryOne<Record<string, unknown>>(
+      `SELECT id, rating, quote, author_role, company, is_published FROM testimonials WHERE source_project_id = ?1 LIMIT 1`,
       [project.id]
     ),
   ]);
@@ -328,6 +348,19 @@ export async function getCustomerProjectDetail(
     })),
     payments: rawPayments.map(mapPaymentRecordRow),
     messages: rawMessages.map(mapMessageRow),
+    existingReview: rawReview
+      ? {
+          id: String(rawReview.id),
+          rating:
+            rawReview.rating === null || rawReview.rating === undefined
+              ? null
+              : Number(rawReview.rating),
+          quote: String(rawReview.quote),
+          author_role: (rawReview.author_role as string | null) ?? null,
+          company: (rawReview.company as string | null) ?? null,
+          is_published: toBool(rawReview.is_published),
+        }
+      : null,
   };
 }
 
@@ -430,19 +463,39 @@ export async function getPortalServicesForPicker(): Promise<PortalServiceOption[
 
   return rawServices
     .filter((svc) => catMap.has(String(svc.category_id)))
-    .map((svc) => ({
-      id: String(svc.id),
-      title: String(svc.title),
-      slug: String(svc.slug),
-      shortDescription: String(svc.short_description),
-      categoryName: catMap.get(String(svc.category_id))!.name,
-      estimatedTimeline: (svc.estimated_timeline as string | null) ?? null,
-      pricingMode: String(svc.pricing_mode) as PricingMode,
-      startingPriceMinor:
+    .map((svc) => {
+      const title = String(svc.title);
+      const pricingMode = String(svc.pricing_mode) as PricingMode;
+      const startingPriceMinor =
         svc.starting_price_minor === null || svc.starting_price_minor === undefined
           ? null
-          : Number(svc.starting_price_minor),
-      currency: String(svc.currency ?? "INR"),
-      fields: fieldsByService.get(String(svc.id)) ?? [],
-    }));
+          : Number(svc.starting_price_minor);
+      const estimatedTimeline = (svc.estimated_timeline as string | null) ?? null;
+      const rawDeliverables = parseJsonValue<unknown>(svc.deliverables, []);
+      const deliverables = Array.isArray(rawDeliverables)
+        ? rawDeliverables.filter((item): item is string => typeof item === "string")
+        : [];
+      const packages = resolveServicePackages({
+        packagesJson: parseJsonValue<Json>(svc.packages_json, []),
+        title,
+        pricingMode,
+        startingPriceMinor,
+        estimatedTimeline,
+        deliverables,
+      });
+
+      return {
+        id: String(svc.id),
+        title,
+        slug: String(svc.slug),
+        shortDescription: String(svc.short_description),
+        categoryName: catMap.get(String(svc.category_id))!.name,
+        estimatedTimeline,
+        pricingMode,
+        startingPriceMinor,
+        currency: String(svc.currency ?? "INR"),
+        packages,
+        fields: fieldsByService.get(String(svc.id)) ?? [],
+      };
+    });
 }
